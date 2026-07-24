@@ -1,0 +1,47 @@
+@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400..700&family=Inter:wght@400..700&family=IBM+Plex+Mono:wght@400..600&display=swap');
+@import "tailwindcss";
+
+:root {
+  --ink: #14161c;
+  --ink-raised: #1b1e26;
+  --ink-line: #2a2e3a;
+  --paper: #eceae4;
+  --paper-dim: #a8a7a0;
+
+  --shelf-s: #6d70c0;
+  --shelf-h: #4a9d76;
+  --shelf-e: #dba64b;
+  --shelf-l: #d16072;
+  --shelf-f: #3f9c9c;
+
+  --font-display: 'Space Grotesk', sans-serif;
+  --font-body: 'Inter', sans-serif;
+  --font-mono: 'IBM Plex Mono', monospace;
+}
+
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; }
+
+body {
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, .font-display { font-family: var(--font-display); }
+.font-mono { font-family: var(--font-mono); }
+
+::selection { background: var(--shelf-s); color: white; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--ink-line); border-radius: 4px; }
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+
+.focus-ring:focus-visible {
+  outline: 2px solid var(--shelf-s);
+  outline-offset: 2px;
+}
