@@ -1,4 +1,5 @@
 import { getAuthToken } from './firebase';
+import { getTaskShelfArea } from './shelf';
 
 const FN = '/.netlify/functions/coach';
 const MAX_HISTORY_MESSAGES = 8;
@@ -73,9 +74,10 @@ export function buildSystemPrompt({ persona, todayTasks, shelfMinutesToday, last
 
   const tasksText = (todayTasks || [])
     .slice(0, 20)
-    .map((task) => (
-      `- [${task.completed ? 'x' : ' '}] ${task.content}${task.priority ? ` (priority ${task.priority})` : ''}`
-    ))
+    .map((task) => {
+      const area = getTaskShelfArea(task);
+      return `- [${task.completed ? 'x' : ' '}] [${area.label}] ${task.content}${task.priority ? ` (priority ${task.priority})` : ''}`;
+    })
     .join('\n');
 
   const shelfText = Object.entries(shelfMinutesToday || {})
@@ -83,7 +85,7 @@ export function buildSystemPrompt({ persona, todayTasks, shelfMinutesToday, last
     .join('\n');
 
   return `You are the user's personal accountability coach inside SHELF OS.
-SHELF = Spiritual, Health, Entertainment, Love, Finances.
+SHELF = Spiritual, Health, Entertainment, Love, Finance.
 Be direct, warm, concise, and specific. Ground advice in supplied data.
 Use clean Markdown: short headings, **bold key points**, and bullets or numbered steps where useful.
 Never return a dense wall of text. Keep normal replies below 250 words.

@@ -4,7 +4,6 @@ import { addDays, format } from 'date-fns';
 export default function DateStrip({
   selectedDate,
   onSelect,
-  title,
   pastDays = 14,
   futureDays = 3,
   disableFuture = false,
@@ -27,13 +26,8 @@ export default function DateStrip({
   }, []);
 
   return (
-    <section className="journal-calendar">
-      <div className="journal-calendar-glow" aria-hidden />
-      <header>
-        <p>{format(today, 'MMMM yyyy')}</p>
-        <h1>{title}</h1>
-      </header>
-
+    <section className="date-strip">
+      <p className="date-strip-month">{format(today, 'MMMM yyyy')}</p>
       <nav className="journal-days" aria-label={ariaLabel}>
         {days.map((date) => {
           const dateKey = format(date, 'yyyy-MM-dd');
@@ -48,7 +42,7 @@ export default function DateStrip({
               disabled={disabled}
               onClick={() => onSelect(dateKey)}
               className={[
-                'journal-day',
+                'date-chip',
                 selectedDate === dateKey ? 'is-selected' : '',
                 isToday ? 'is-today' : '',
                 disabled ? 'is-future' : '',

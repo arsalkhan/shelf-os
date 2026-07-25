@@ -61,9 +61,9 @@ export async function handler(event) {
         break;
       }
       case 'rangeEntries': {
-        // payload: { startDate, endDate } as YYYY-MM-DD
+        // payload: local-day boundaries converted to ISO timestamps by the browser
         res = await fetch(
-          `https://api.track.toggl.com/api/v9/me/time_entries?start_date=${payload.startDate}&end_date=${payload.endDate}`,
+          `https://api.track.toggl.com/api/v9/me/time_entries?start_date=${encodeURIComponent(payload.startDate)}&end_date=${encodeURIComponent(payload.endDate)}`,
           { headers }
         );
         data = await res.json();

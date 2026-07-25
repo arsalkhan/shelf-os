@@ -3,7 +3,7 @@ import { useApp } from '../context/AppContext';
 import { SHELF_AREAS } from '../lib/settings';
 import { requestAccess } from '../lib/calendar';
 
-export default function SettingsModal({ onClose }) {
+export default function SettingsModal({ onClose, footer }) {
   const { settings, updateSettings } = useApp();
   const [form, setForm] = useState(settings);
   const [calStatus, setCalStatus] = useState('');
@@ -115,6 +115,7 @@ export default function SettingsModal({ onClose }) {
         >
           Save settings
         </button>
+        {footer}
       </div>
     </div>
   );

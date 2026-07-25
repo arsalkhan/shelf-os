@@ -18,7 +18,14 @@ export const getCurrentEntry = () => call('currentEntry', {});
 export const startEntry = (description, projectId) => call('startEntry', { description, projectId });
 export const stopEntry = (entryId) => call('stopEntry', { entryId });
 export const getTodayEntries = () => call('todayEntries', {});
-export const getRangeEntries = (startDate, endDate) => call('rangeEntries', { startDate, endDate });
+export const getRangeEntries = (startDate, endDate) => {
+  const start = new Date(`${startDate}T00:00:00`);
+  const end = new Date(`${endDate}T23:59:59.999`);
+  return call('rangeEntries', {
+    startDate: start.toISOString(),
+    endDate: end.toISOString(),
+  });
+};
 export const getProjects = () => call('projects', {});
 
 // Relabeling = the "never-stopping timer": stop whatever's running (if

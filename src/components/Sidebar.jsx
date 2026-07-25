@@ -1,74 +1,59 @@
 import { NavLink } from 'react-router-dom';
 import { useState } from 'react';
 import {
-  IconChecklist,
-  IconDots,
-  IconHome2,
+  IconBell,
+  IconCalendarEvent,
+  IconChartDots3,
   IconLogout,
-  IconMessageCircle2,
-  IconNotebook,
+  IconSparkles,
   IconSettings,
   IconUserCircle,
-  IconX,
 } from '@tabler/icons-react';
 import SettingsModal from './SettingsModal';
 import { useApp } from '../context/AppContext';
 
 const PRIMARY_NAV = [
-  { to: '/', label: 'Home', icon: IconHome2, color: 'var(--shelf-h)' },
-  { to: '/journal', label: 'Journal', icon: IconNotebook, color: 'var(--shelf-e)' },
-  { to: '/coach', label: 'Coach', icon: IconMessageCircle2, color: 'var(--shelf-s)' },
-  { to: '/persona', label: 'Persona', icon: IconUserCircle, color: 'var(--shelf-l)' },
+  { to: '/', label: 'Session', icon: IconSparkles },
+  { to: '/calendar', label: 'Calendar', icon: IconCalendarEvent },
+  { to: '/visualize', label: 'Visualize', icon: IconChartDots3 },
+  { to: '/persona', label: 'Persona', icon: IconUserCircle },
 ];
 
 export default function Sidebar() {
   const { logout } = useApp();
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
-
-  function openSettings() {
-    setMenuOpen(false);
-    setSettingsOpen(true);
-  }
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setMenuOpen((open) => !open)}
-        className="app-menu-trigger focus-ring"
-        aria-label={menuOpen ? 'Close app menu' : 'Open app menu'}
-        aria-expanded={menuOpen}
-      >
-        {menuOpen ? <IconX size={25} stroke={2} /> : <IconDots size={27} stroke={2.2} />}
-      </button>
+      <div className="utility-actions">
+        <button
+          type="button"
+          className="utility-button focus-ring"
+          onClick={() => setNotificationsOpen((open) => !open)}
+          aria-label="Notifications"
+          aria-expanded={notificationsOpen}
+        >
+          <IconBell size={19} stroke={1.7} />
+          <span aria-hidden />
+        </button>
+        <button
+          type="button"
+          className="utility-button focus-ring"
+          onClick={() => setSettingsOpen(true)}
+          aria-label="Open settings"
+        >
+          <IconSettings size={19} stroke={1.7} />
+        </button>
+      </div>
 
-      {menuOpen && (
-        <>
-          <button
-            type="button"
-            className="app-menu-scrim"
-            aria-label="Close app menu"
-            onClick={() => setMenuOpen(false)}
-          />
-          <aside className="app-menu-card">
-            <div className="app-menu-brand">
-              SHELF<span>OS</span>
-            </div>
-            <NavLink to="/tasks" onClick={() => setMenuOpen(false)} className="app-menu-item focus-ring">
-              <IconChecklist size={23} stroke={1.8} />
-              <span>Tasks</span>
-            </NavLink>
-            <button type="button" onClick={openSettings} className="app-menu-item focus-ring">
-              <IconSettings size={23} stroke={1.8} />
-              <span>Settings</span>
-            </button>
-            <button type="button" onClick={logout} className="app-menu-item app-menu-signout focus-ring">
-              <IconLogout size={23} stroke={1.8} />
-              <span>Sign out</span>
-            </button>
-          </aside>
-        </>
+      {notificationsOpen && (
+        <aside className="notification-card">
+          <p>Coach brief</p>
+          <strong>No urgent changes.</strong>
+          <span>Your session is prepared from the latest available data.</span>
+          <button type="button" onClick={() => setNotificationsOpen(false)}>Dismiss</button>
+        </aside>
       )}
 
       <nav className="app-tab-bar" aria-label="Primary navigation">
@@ -81,9 +66,6 @@ export default function Sidebar() {
                 to={item.to}
                 end={item.to === '/'}
                 className={({ isActive }) => `app-tab focus-ring ${isActive ? 'is-active' : ''}`}
-                style={({ isActive }) => ({
-                  '--tab-color': isActive ? item.color : 'var(--paper-dim)',
-                })}
               >
                 <span className="app-tab-icon">
                   <Icon size={31} stroke={1.85} aria-hidden />
@@ -95,7 +77,16 @@ export default function Sidebar() {
         </div>
       </nav>
 
-      {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
+      {settingsOpen && (
+        <SettingsModal
+          onClose={() => setSettingsOpen(false)}
+          footer={(
+            <button type="button" className="settings-signout" onClick={logout}>
+              <IconLogout size={17} /> Sign out
+            </button>
+          )}
+        />
+      )}
     </>
   );
 }

@@ -1,29 +1,35 @@
-@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=IBM+Plex+Mono:wght@400..600&family=Instrument+Sans:wght@400..700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,400;500;600&display=swap');
 @import "tailwindcss";
 
 :root {
-  --ink: #14161c;
-  --ink-raised: #1b1e26;
-  --ink-line: #2a2e3a;
-  --paper: #eceae4;
-  --paper-dim: #a8a7a0;
+  --ink: #080807;
+  --ink-raised: #11110f;
+  --ink-soft: #171714;
+  --ink-line: #292823;
+  --paper: #f3efe5;
+  --paper-dim: #9b978c;
+  --gold: #c8a968;
+  --gold-bright: #e2c889;
+  --gold-soft: #7f6a3e;
 
-  --shelf-s: #6d70c0;
-  --shelf-h: #4a9d76;
-  --shelf-e: #dba64b;
-  --shelf-l: #d16072;
-  --shelf-f: #3f9c9c;
+  --shelf-s: #c8a968;
+  --shelf-h: #a9b99b;
+  --shelf-e: #d2b87a;
+  --shelf-l: #b98f84;
+  --shelf-f: #8faeaa;
 
-  --font-display: 'Bricolage Grotesque', sans-serif;
-  --font-body: 'Instrument Sans', sans-serif;
-  --font-mono: 'IBM Plex Mono', monospace;
+  --font-display: 'Newsreader', serif;
+  --font-body: 'Manrope', sans-serif;
+  --font-mono: 'DM Mono', monospace;
 }
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; }
 
 body {
-  background: var(--ink);
+  background:
+    radial-gradient(circle at 50% -20%, rgb(200 169 104 / 8%), transparent 34rem),
+    var(--ink);
   color: var(--paper);
   font-family: var(--font-body);
   -webkit-font-smoothing: antialiased;
@@ -33,7 +39,7 @@ body {
 h1, h2, h3, .font-display { font-family: var(--font-display); }
 .font-mono { font-family: var(--font-mono); }
 
-::selection { background: var(--shelf-s); color: white; }
+::selection { background: var(--gold); color: var(--ink); }
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--ink-line); border-radius: 4px; }

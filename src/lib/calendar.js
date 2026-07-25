@@ -38,10 +38,10 @@ export function hasAccess() {
   return Boolean(accessToken);
 }
 
-export async function getTodayEvents(calendarId = 'primary') {
+export async function getEventsForDate(dateKey, calendarId = 'primary') {
   if (!accessToken) throw new Error('Not connected to Google Calendar yet');
-  const start = new Date(); start.setHours(0, 0, 0, 0);
-  const end = new Date(); end.setHours(23, 59, 59, 999);
+  const start = new Date(`${dateKey}T00:00:00`); start.setHours(0, 0, 0, 0);
+  const end = new Date(start); end.setHours(23, 59, 59, 999);
   const url = new URL(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events`);
   url.searchParams.set('timeMin', start.toISOString());
   url.searchParams.set('timeMax', end.toISOString());
@@ -52,4 +52,14 @@ export async function getTodayEvents(calendarId = 'primary') {
   if (!res.ok) throw new Error(`Google Calendar fetch failed: ${res.status}`);
   const data = await res.json();
   return data.items || [];
+}
+
+export async function getTodayEvents(calendarId = 'primary') {
+  const now = new Date();
+  const dateKey = [
+    now.getFullYear(),
+    String(now.getMonth() + 1).padStart(2, '0'),
+    String(now.getDate()).padStart(2, '0'),
+  ].join('-');
+  return getEventsForDate(dateKey, calendarId);
 }

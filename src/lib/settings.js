@@ -48,5 +48,5 @@ export const SHELF_AREAS = [
   { code: 'H', label: 'Health', color: 'var(--shelf-h)' },
   { code: 'E', label: 'Entertainment', color: 'var(--shelf-e)' },
   { code: 'L', label: 'Love', color: 'var(--shelf-l)' },
-  { code: 'F', label: 'Finances', color: 'var(--shelf-f)' },
+  { code: 'F', label: 'Finance', color: 'var(--shelf-f)' },
 ];

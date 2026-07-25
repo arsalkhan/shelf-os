@@ -1,11 +1,11 @@
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Navigate, Routes, Route } from 'react-router-dom';
 import { AppProvider, useApp } from './context/AppContext';
 import Sidebar from './components/Sidebar';
 import TimerBar from './components/TimerBar';
 import LoginScreen from './components/LoginScreen';
-import Home from './pages/Home';
-import Journal from './pages/Journal';
-import Coach from './pages/Coach';
+import Session from './pages/Session';
+import Calendar from './pages/Calendar';
+import Visualize from './pages/Visualize';
 import Persona from './pages/Persona';
 import Tasks from './pages/Tasks';
 
@@ -42,11 +42,14 @@ function Shell() {
       <main className="app-content">
         <TimerBar />
         <Routes>
-          <Route path="/" element={<Home />} />
-          <Route path="/journal" element={<Journal />} />
-          <Route path="/coach" element={<Coach />} />
+          <Route path="/" element={<Session />} />
+          <Route path="/calendar" element={<Calendar />} />
+          <Route path="/visualize" element={<Visualize />} />
           <Route path="/persona" element={<Persona />} />
           <Route path="/tasks" element={<Tasks />} />
+          <Route path="/journal" element={<Navigate to="/" replace />} />
+          <Route path="/coach" element={<Navigate to="/" replace />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
     </div>
