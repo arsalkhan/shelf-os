@@ -3,6 +3,7 @@ import {
   IconBrain,
   IconCheck,
   IconChevronDown,
+  IconLock,
   IconPencil,
   IconPlus,
   IconSparkles,
@@ -10,9 +11,11 @@ import {
   IconX,
 } from '@tabler/icons-react';
 import { useApp } from '../context/AppContext';
-import { getPersona, savePersona } from '../lib/data';
+import { savePersona } from '../lib/data';
+import { ensurePersonaGoals } from '../lib/personaGoals';
 
-const MEMORY_SECTIONS = ['Mission', 'Vision', 'Values', 'Goals', 'Habits', 'Health', 'Projects', 'People', 'Beliefs', 'Preferences'];
+const MEMORY_SECTIONS = ['Mission', 'Vision', 'Values', 'Goals', 'Habits', 'Health', 'Projects', 'People', 'Beliefs', 'Preferences', 'Coach Notes', 'Patterns'];
+const COACH_MANAGED_SECTIONS = new Set(['Coach Notes', 'Patterns']);
 
 function makeId(prefix) {
   return `${prefix}-${crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`}`;
@@ -70,7 +73,7 @@ export default function Persona() {
     let active = true;
     (async () => {
       try {
-        const persona = await getPersona(uid);
+        const persona = await ensurePersonaGoals(uid);
         if (active) setColumns(normalizePersona(persona));
       } finally {
         if (active) setLoading(false);
@@ -83,7 +86,11 @@ export default function Persona() {
     setColumns(next);
     setSaveState('saving');
     try {
-      await savePersona(uid, { version: 2, board: { columns: next } });
+      await savePersona(uid, {
+        version: 3,
+        _migrations: { personaGoalCards: 1 },
+        board: { columns: next },
+      });
       setSaveState('saved');
       window.setTimeout(() => setSaveState(''), 1200);
     } catch {
@@ -107,6 +114,11 @@ export default function Persona() {
   function saveMemory(event) {
     event.preventDefault();
     if (!editing.title.trim()) return;
+    const targetColumn = columns.find((column) => column.id === editing.columnId);
+    if (COACH_MANAGED_SECTIONS.has(targetColumn?.title)) {
+      setEditing(null);
+      return;
+    }
     const next = columns.map((column) => {
       if (column.id !== editing.columnId) return column;
       if (!editing.cardId) {
@@ -124,6 +136,11 @@ export default function Persona() {
   }
 
   function deleteMemory() {
+    const targetColumn = columns.find((column) => column.id === editing.columnId);
+    if (COACH_MANAGED_SECTIONS.has(targetColumn?.title)) {
+      setEditing(null);
+      return;
+    }
     const next = columns.map((column) => column.id === editing.columnId
       ? { ...column, cards: column.cards.filter((card) => card.id !== editing.cardId) }
       : column);
@@ -155,10 +172,11 @@ export default function Persona() {
       <div className="memory-sections">
         {columns.map((column) => {
           const isOpen = expanded.has(column.title);
+          const coachManaged = COACH_MANAGED_SECTIONS.has(column.title);
           return (
-            <section className={`memory-section ${isOpen ? 'is-open' : ''}`} key={column.id}>
+            <section className={`memory-section ${isOpen ? 'is-open' : ''} ${coachManaged ? 'is-coach-managed' : ''}`} key={column.id}>
               <button type="button" className="memory-section-header" onClick={() => toggle(column.title)} aria-expanded={isOpen}>
-                <span><i />{column.title}</span>
+                <span><i />{column.title}{coachManaged && <IconLock size={13} aria-label="Coach managed" />}</span>
                 <small>{column.cards.length || '—'}</small>
                 <IconChevronDown size={18} />
               </button>
@@ -166,20 +184,31 @@ export default function Persona() {
                 <div className="memory-section-body">
                   {column.cards.map((card) => (
                     <article className="memory-card" key={card.id}>
-                      <button
-                        type="button"
-                        onClick={() => setEditing({ columnId: column.id, cardId: card.id, title: card.title, content: card.content })}
-                        aria-label={`Edit ${card.title}`}
-                      >
-                        <div><strong>{card.title}</strong>{card.content && <p>{card.content}</p>}</div>
-                        <IconPencil size={16} />
-                      </button>
+                      {coachManaged ? (
+                        <div className="coach-managed-memory">
+                          <div><strong>{card.title}</strong>{card.content && <p>{card.content}</p>}</div>
+                          <span><IconLock size={12} /> Coach only</span>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setEditing({ columnId: column.id, cardId: card.id, title: card.title, content: card.content })}
+                          aria-label={`Edit ${card.title}`}
+                        >
+                          <div><strong>{card.title}</strong>{card.content && <p>{card.content}</p>}</div>
+                          <IconPencil size={16} />
+                        </button>
+                      )}
                     </article>
                   ))}
-                  {!column.cards.length && <p className="memory-empty">Nothing remembered here yet.</p>}
-                  <button type="button" className="add-memory-button" onClick={() => openNew(column)}>
-                    <IconPlus size={16} /> Add memory
-                  </button>
+                  {!column.cards.length && <p className="memory-empty">{coachManaged ? 'The coach has not recorded anything here yet.' : 'Nothing remembered here yet.'}</p>}
+                  {coachManaged ? (
+                    <p className="coach-managed-caption"><IconLock size={12} /> Learned and maintained through completed coaching sessions.</p>
+                  ) : (
+                    <button type="button" className="add-memory-button" onClick={() => openNew(column)}>
+                      <IconPlus size={16} /> Add memory
+                    </button>
+                  )}
                 </div>
               )}
             </section>

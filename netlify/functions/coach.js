@@ -10,12 +10,12 @@ export async function handler(event) {
   const authError = await requireOwner(event);
   if (authError) return authError;
 
-  const key = process.env.GEMINI_API_KEY;
+  const key = process.env.SHELF_GEMINI_API_KEY || process.env.GEMINI_API_KEY;
   if (!key) {
     return { statusCode: 500, body: JSON.stringify({ error: 'GEMINI_API_KEY not set in Netlify env vars' }) };
   }
 
-  const { systemPrompt, messages } = JSON.parse(event.body || '{}');
+  const { systemPrompt, messages, maxOutputTokens } = JSON.parse(event.body || '{}');
   // messages: [{ role: 'user'|'model', text: '...' }, ...]
 
   const recentMessages = (messages || []).slice(-8);
@@ -31,7 +31,7 @@ export async function handler(event) {
       system_instruction: { parts: [{ text: systemPrompt || '' }] },
       contents,
       generationConfig: {
-        maxOutputTokens: 500,
+        maxOutputTokens: Math.max(100, Math.min(Number(maxOutputTokens) || 500, 1600)),
         temperature: 0.6,
         thinkingConfig: { thinkingBudget: 0 },
       },

@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { BrowserRouter, Navigate, Routes, Route } from 'react-router-dom';
 import { AppProvider, useApp } from './context/AppContext';
 import Sidebar from './components/Sidebar';
@@ -8,9 +9,14 @@ import Calendar from './pages/Calendar';
 import Visualize from './pages/Visualize';
 import Persona from './pages/Persona';
 import Tasks from './pages/Tasks';
+import { ensurePersonaGoals } from './lib/personaGoals';
 
 function Shell() {
   const { uid, authReady, firebaseConfigured } = useApp();
+
+  useEffect(() => {
+    if (uid) ensurePersonaGoals(uid).catch(() => {});
+  }, [uid]);
 
   if (!firebaseConfigured) {
     return (
@@ -45,6 +51,7 @@ function Shell() {
           <Route path="/" element={<Session />} />
           <Route path="/calendar" element={<Calendar />} />
           <Route path="/visualize" element={<Visualize />} />
+          <Route path="/visualize/:goalId" element={<Visualize />} />
           <Route path="/persona" element={<Persona />} />
           <Route path="/tasks" element={<Tasks />} />
           <Route path="/journal" element={<Navigate to="/" replace />} />

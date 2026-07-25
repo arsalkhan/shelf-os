@@ -4,6 +4,7 @@ import {
   IconBell,
   IconCalendarEvent,
   IconChartDots3,
+  IconDots,
   IconLogout,
   IconSparkles,
   IconSettings,
@@ -13,16 +14,16 @@ import SettingsModal from './SettingsModal';
 import { useApp } from '../context/AppContext';
 
 const PRIMARY_NAV = [
-  { to: '/', label: 'Session', icon: IconSparkles },
   { to: '/calendar', label: 'Calendar', icon: IconCalendarEvent },
+  { to: '/', label: 'Session', icon: IconSparkles },
   { to: '/visualize', label: 'Visualize', icon: IconChartDots3 },
-  { to: '/persona', label: 'Persona', icon: IconUserCircle },
 ];
 
 export default function Sidebar() {
   const { logout } = useApp();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   return (
     <>
@@ -30,7 +31,10 @@ export default function Sidebar() {
         <button
           type="button"
           className="utility-button focus-ring"
-          onClick={() => setNotificationsOpen((open) => !open)}
+          onClick={() => {
+            setMenuOpen(false);
+            setNotificationsOpen((open) => !open);
+          }}
           aria-label="Notifications"
           aria-expanded={notificationsOpen}
         >
@@ -40,10 +44,15 @@ export default function Sidebar() {
         <button
           type="button"
           className="utility-button focus-ring"
-          onClick={() => setSettingsOpen(true)}
-          aria-label="Open settings"
+          onClick={() => {
+            setNotificationsOpen(false);
+            setMenuOpen((open) => !open);
+          }}
+          aria-label="Open account menu"
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
         >
-          <IconSettings size={19} stroke={1.7} />
+          <IconDots size={21} stroke={1.9} />
         </button>
       </div>
 
@@ -54,6 +63,49 @@ export default function Sidebar() {
           <span>Your session is prepared from the latest available data.</span>
           <button type="button" onClick={() => setNotificationsOpen(false)}>Dismiss</button>
         </aside>
+      )}
+
+      {menuOpen && (
+        <>
+          <button
+            type="button"
+            className="app-menu-scrim"
+            onClick={() => setMenuOpen(false)}
+            aria-label="Close account menu"
+          />
+          <div className="app-menu-card utility-menu-card" role="menu" aria-label="Account menu">
+            <NavLink
+              to="/persona"
+              className="app-menu-item focus-ring"
+              onClick={() => setMenuOpen(false)}
+              role="menuitem"
+            >
+              <IconUserCircle size={19} stroke={1.6} />
+              Persona
+            </NavLink>
+            <button
+              type="button"
+              className="app-menu-item focus-ring"
+              onClick={() => {
+                setMenuOpen(false);
+                setSettingsOpen(true);
+              }}
+              role="menuitem"
+            >
+              <IconSettings size={19} stroke={1.6} />
+              Settings
+            </button>
+            <button
+              type="button"
+              className="app-menu-item app-menu-signout focus-ring"
+              onClick={logout}
+              role="menuitem"
+            >
+              <IconLogout size={19} stroke={1.6} />
+              Logout
+            </button>
+          </div>
+        </>
       )}
 
       <nav className="app-tab-bar" aria-label="Primary navigation">
@@ -80,11 +132,6 @@ export default function Sidebar() {
       {settingsOpen && (
         <SettingsModal
           onClose={() => setSettingsOpen(false)}
-          footer={(
-            <button type="button" className="settings-signout" onClick={logout}>
-              <IconLogout size={17} /> Sign out
-            </button>
-          )}
         />
       )}
     </>

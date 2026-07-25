@@ -8,9 +8,11 @@ import {
   IconFlag3,
   IconSparkles,
   IconTargetArrow,
+  IconX,
 } from '@tabler/icons-react';
 import { format, parseISO, subDays } from 'date-fns';
 import DateStrip from '../components/DateStrip';
+import VoiceTextarea from '../components/VoiceTextarea';
 import { useApp } from '../context/AppContext';
 import {
   getJournalEntry,
@@ -23,6 +25,7 @@ import { getCompletedByDueDate, getTasks } from '../lib/todoist';
 import { getRangeEntries } from '../lib/toggl';
 import { getEventsForDate, hasAccess } from '../lib/calendar';
 import { askCoach } from '../lib/coach';
+import { recordCoachMemory } from '../lib/coachMemory';
 import { getTaskShelfArea } from '../lib/shelf';
 import { SHELF_AREAS } from '../lib/settings';
 
@@ -31,11 +34,57 @@ const preparedCache = new Map();
 const preparedRequests = new Map();
 const closingRequests = new Map();
 const CARD_ICONS = [IconClock, IconTargetArrow, IconBrain];
+const SESSION_CACHE_PREFIX = 'shelf-os-session';
 
 const MIND_DUMP = {
   question: 'What is currently on your mind?',
   placeholder: 'Write anything. This stays with your coach until the end of the session…',
 };
+
+function sessionCacheKey(uid, date) {
+  return `${SESSION_CACHE_PREFIX}:${uid}:${date}`;
+}
+
+function readCachedSession(uid, date) {
+  if (!uid || typeof localStorage === 'undefined') return null;
+  try {
+    return JSON.parse(localStorage.getItem(sessionCacheKey(uid, date))) || null;
+  } catch {
+    return null;
+  }
+}
+
+function cacheSession(uid, date, entry) {
+  if (!uid || typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(sessionCacheKey(uid, date), JSON.stringify(entry));
+  } catch {
+    // Firestore remains the source of truth if local storage is unavailable.
+  }
+}
+
+function latestSession(remote, cached) {
+  if (!remote) return cached;
+  if (!cached) return remote;
+  const remoteTime = Date.parse(remote.updatedAt || '') || 0;
+  const cachedTime = Date.parse(cached.updatedAt || '') || 0;
+  return cachedTime > remoteTime ? cached : remote;
+}
+
+function isFinishedSession(entry) {
+  if (!entry || entry.sessionVersion !== SESSION_VERSION) return false;
+  if (entry.complete) return true;
+  const questionCount = entry.questions?.length
+    || (entry.coachCards?.length ? entry.coachCards.length + 1 : 0);
+  if (!questionCount) return false;
+  const answeredEveryQuestion = Array.from(
+    { length: questionCount },
+    (_, index) => String(entry.answers?.[index] || '').trim()
+  ).every(Boolean);
+  return answeredEveryQuestion
+    && Boolean(String(entry.summary || entry.closing || '').trim())
+    && Array.isArray(entry.commitments);
+}
 
 function greeting() {
   const hour = new Date().getHours();
@@ -60,6 +109,48 @@ function formatDuration(minutes) {
   const hours = Math.floor(minutes / 60);
   const remainder = minutes % 60;
   return hours ? `${hours}h ${remainder}m` : `${remainder}m`;
+}
+
+function commitmentContent(commitment) {
+  return typeof commitment === 'string' ? commitment : commitment?.content || 'Untitled commitment';
+}
+
+function taskIdentity(task) {
+  return String(task?.id || task?.task_id || task?.taskId || '');
+}
+
+function normalizedTaskTitle(value) {
+  return String(value || '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+function taskDueDate(task) {
+  return task?.due?.date || task?.due?.datetime?.slice(0, 10) || task?.due_date || null;
+}
+
+function commitmentStatus(commitment, taskEvidence, sessionDate) {
+  if (!taskEvidence.available) return { state: 'unknown', label: 'Status unavailable' };
+  const commitmentId = typeof commitment === 'object' ? String(commitment.id || '') : '';
+  const title = normalizedTaskTitle(commitmentContent(commitment));
+  const matches = (task) => (
+    (commitmentId && taskIdentity(task) === commitmentId)
+    || normalizedTaskTitle(task?.content) === title
+  );
+  if (taskEvidence.completed.some(matches)) return { state: 'done', label: 'Completed' };
+  const activeTask = taskEvidence.active.find(matches);
+  const dueDate = taskDueDate(activeTask);
+  if (activeTask && dueDate && dueDate > sessionDate) {
+    return {
+      state: 'rescheduled',
+      label: `Rescheduled to ${format(parseISO(dueDate), 'MMM d')}`,
+    };
+  }
+  return { state: 'missed', label: 'Not completed' };
+}
+
+function advanceWithKeyboard(event, action, disabled = false) {
+  if (disabled || event.repeat || event.key !== 'Enter' || (!event.metaKey && !event.ctrlKey)) return;
+  event.preventDefault();
+  void action();
 }
 
 function compactPersona(persona) {
@@ -98,6 +189,16 @@ function parseCoachPackage(text) {
       placeholder: 'Answer with the specific constraint, decision, or pattern…',
       icon: CARD_ICONS[index % CARD_ICONS.length],
     })).filter((card) => card.observation && card.question),
+  };
+}
+
+function restoreCoachPackage(storedEntry) {
+  return {
+    brief: String(storedEntry?.coachBrief || ''),
+    cards: (storedEntry?.coachCards || []).map((card, index) => ({
+      ...card,
+      icon: CARD_ICONS[index % CARD_ICONS.length],
+    })),
   };
 }
 
@@ -219,42 +320,97 @@ export default function Session() {
   const { uid, settings } = useApp();
   const currentDate = todayKey();
   const yesterday = format(subDays(new Date(), 1), 'yyyy-MM-dd');
+  const initialEntry = readCachedSession(uid, currentDate);
   const [selectedDate, setSelectedDate] = useState(currentDate);
-  const [entry, setEntry] = useState(null);
+  const [entry, setEntry] = useState(initialEntry);
   const [history, setHistory] = useState([]);
   const [tasks, setTasks] = useState([]);
   const [prepared, setPrepared] = useState({ brief: '', cards: [] });
   const [evidence, setEvidence] = useState({});
-  const [loading, setLoading] = useState(true);
-  const [started, setStarted] = useState(false);
+  const [loading, setLoading] = useState(!isFinishedSession(initialEntry));
+  const [started, setStarted] = useState(isFinishedSession(initialEntry));
   const [step, setStep] = useState(0);
   const [answers, setAnswers] = useState({});
   const [closing, setClosing] = useState('');
   const [closingLoading, setClosingLoading] = useState(false);
   const [saveState, setSaveState] = useState('');
+  const [pastTaskEvidence, setPastTaskEvidence] = useState({ active: [], completed: [], available: false });
 
   useEffect(() => {
     if (!uid) return;
     let active = true;
     (async () => {
-      setLoading(true);
-      const [storedEntry, recent, persona] = await Promise.all([
-        getJournalEntry(uid, selectedDate),
-        getRecentJournalEntries(uid, 40),
-        getPersona(uid),
+      const cachedEntry = readCachedSession(uid, selectedDate);
+      if (!isFinishedSession(cachedEntry)) setLoading(true);
+      const [remoteEntry, recent] = await Promise.all([
+        getJournalEntry(uid, selectedDate).catch(() => null),
+        getRecentJournalEntries(uid, 40).catch(() => []),
       ]);
-      const dateTasks = await getTasks(selectedDate === currentDate ? 'today' : selectedDate).catch(() => []);
       if (!active) return;
 
+      const storedEntry = latestSession(remoteEntry, cachedEntry);
+      const savedAnswers = storedEntry?.sessionVersion === SESSION_VERSION ? storedEntry.answers || {} : {};
+      const savedPackage = restoreCoachPackage(storedEntry);
       setEntry(storedEntry);
-      setAnswers(storedEntry?.sessionVersion === SESSION_VERSION ? storedEntry.answers || {} : {});
+      setAnswers(savedAnswers);
       setHistory(recent);
-      setTasks(dateTasks || []);
       setStarted(false);
       setStep(0);
       setClosing(storedEntry?.closing || '');
+      setPrepared(savedPackage);
+      setEvidence({});
+      setPastTaskEvidence({ active: [], completed: [], available: false });
+
+      const completedToday = selectedDate === currentDate && isFinishedSession(storedEntry);
+      if (completedToday) {
+        const recoveredEntry = {
+          ...storedEntry,
+          complete: true,
+          summary: storedEntry.summary || storedEntry.closing || '',
+        };
+        setEntry(recoveredEntry);
+        cacheSession(uid, currentDate, recoveredEntry);
+        setTasks([]);
+        setStarted(true);
+        setLoading(false);
+        if (!remoteEntry?.complete || remoteEntry.updatedAt !== recoveredEntry.updatedAt) {
+          saveTodayJournalEntry(uid, recoveredEntry).catch(() => {});
+        }
+        return;
+      }
+
+      if (selectedDate < currentDate) {
+        const [activeResult, completedResult] = await Promise.allSettled([
+          getTasks('all'),
+          getCompletedByDueDate(selectedDate),
+        ]);
+        if (!active) return;
+        setPastTaskEvidence({
+          active: activeResult.status === 'fulfilled' ? activeResult.value || [] : [],
+          completed: completedResult.status === 'fulfilled' ? completedResult.value || [] : [],
+          available: activeResult.status === 'fulfilled' && completedResult.status === 'fulfilled',
+        });
+        setTasks([]);
+        setLoading(false);
+        return;
+      }
+
+      const dateTasksPromise = getTasks(selectedDate === currentDate ? 'today' : selectedDate).catch(() => []);
+      if (selectedDate > currentDate) {
+        const dateTasks = await dateTasksPromise;
+        if (!active) return;
+        setTasks(dateTasks || []);
+        setLoading(false);
+        return;
+      }
 
       if (selectedDate === currentDate) {
+        const [persona, dateTasks] = await Promise.all([
+          getPersona(uid),
+          dateTasksPromise,
+        ]);
+        if (!active) return;
+        setTasks(dateTasks || []);
         const [yesterdayActive, yesterdayCompleted, yesterdayEntries, yesterdayEvents] = await Promise.all([
           getTasks(yesterday).catch(() => []),
           getCompletedByDueDate(yesterday).catch(() => []),
@@ -314,10 +470,21 @@ export default function Session() {
           entries: yesterdayEntries || [],
           goal: extractGoal(persona),
         });
-        const sessionPackage = await prepareSession(currentDate, preparedEvidence, fallback);
+        const hasSavedPackage = storedEntry?.sessionVersion === SESSION_VERSION && savedPackage.cards.length;
+        const sessionPackage = hasSavedPackage
+          ? savedPackage
+          : await prepareSession(currentDate, preparedEvidence, fallback);
         if (!active) return;
         setEvidence(preparedEvidence);
         setPrepared(sessionPackage);
+        if (Object.values(savedAnswers).some((answer) => String(answer || '').trim())) {
+          const firstUnanswered = Array.from(
+            { length: sessionPackage.cards.length + 1 },
+            (_, index) => index
+          ).find((index) => !String(savedAnswers[index] || '').trim());
+          setStep(firstUnanswered ?? sessionPackage.cards.length + 1);
+          setStarted(true);
+        }
       }
       setLoading(false);
     })().catch(() => {
@@ -325,6 +492,16 @@ export default function Session() {
     });
     return () => { active = false; };
   }, [currentDate, selectedDate, settings.googleCalendarId, settings.togglProjectIds, uid, yesterday]);
+
+  useEffect(() => {
+    if (!uid || typeof window === 'undefined') return undefined;
+    const syncCachedSession = () => {
+      const cachedEntry = readCachedSession(uid, currentDate);
+      if (cachedEntry) saveTodayJournalEntry(uid, cachedEntry).catch(() => {});
+    };
+    window.addEventListener('online', syncCachedSession);
+    return () => window.removeEventListener('online', syncCachedSession);
+  }, [currentDate, uid]);
 
   const sortedTasks = useMemo(
     () => [...tasks].sort((a, b) => (b.priority || 1) - (a.priority || 1)),
@@ -336,7 +513,15 @@ export default function Session() {
   const report = isToday ? entry : history.find((item) => item.date === selectedDate) || entry;
   const coachingCards = prepared.cards;
   const totalSteps = coachingCards.length + 2;
-  const sessionComplete = entry?.sessionVersion === SESSION_VERSION && entry.complete;
+  const sessionComplete = isFinishedSession(entry);
+
+  function currentCommitments() {
+    return sortedTasks.filter((task) => !task.completed).slice(0, 4).map((task) => ({
+      id: String(task.id),
+      content: task.content,
+      scheduledAt: task.due?.datetime || task.due?.date || currentDate,
+    }));
+  }
 
   async function persist(nextAnswers, complete = false, closingText = closing) {
     setSaveState('saving');
@@ -349,10 +534,18 @@ export default function Session() {
         coachCards: coachingCards.map(({ icon: _icon, ...card }) => card),
         complete,
         closing: closingText,
-        commitments: sortedTasks.filter((task) => !task.completed).slice(0, 4).map((task) => task.content),
+        summary: closingText,
+        commitments: currentCommitments(),
       };
+      const optimisticEntry = {
+        ...entry,
+        ...payload,
+        date: currentDate,
+        updatedAt: new Date().toISOString(),
+      };
+      setEntry(optimisticEntry);
+      cacheSession(uid, currentDate, optimisticEntry);
       await saveTodayJournalEntry(uid, payload);
-      setEntry((current) => ({ ...current, ...payload, date: currentDate }));
       setSaveState('saved');
     } catch {
       setSaveState('error');
@@ -383,10 +576,26 @@ export default function Session() {
 
   async function commit() {
     await persist(answers, true);
+    const questions = [MIND_DUMP.question, ...coachingCards.map((card) => card.question)];
+    void recordCoachMemory({
+      uid,
+      date: currentDate,
+      questions,
+      answers,
+      summary: closing,
+      commitments: currentCommitments(),
+      evidence,
+    }).catch(() => {});
+  }
+
+  function saveDictatedAnswer(index, value) {
+    const nextAnswers = { ...answers, [index]: value };
+    setAnswers(nextAnswers);
+    void persist(nextAnswers);
   }
 
   if (loading) {
-    return <div className="experience-loading"><span /><p>Your coach is reviewing yesterday…</p></div>;
+    return <div className="experience-loading"><span /><p>Opening your session…</p></div>;
   }
 
   return (
@@ -402,7 +611,7 @@ export default function Session() {
         onSelect={setSelectedDate}
         pastDays={14}
         futureDays={14}
-        markedDates={new Set(history.filter((item) => item.complete).map((item) => item.date))}
+        markedDates={new Set(history.filter(isFinishedSession).map((item) => item.date))}
         ariaLabel="Coaching session dates"
       />
 
@@ -411,7 +620,7 @@ export default function Session() {
           <div className="section-label"><span>Session report</span><time>{format(parseISO(selectedDate), 'MMMM d, yyyy')}</time></div>
           {report ? (
             <>
-              <h2>{report.complete ? 'A day examined.' : 'An unfinished conversation.'}</h2>
+              <h2>{isFinishedSession(report) ? 'A day examined.' : 'An unfinished conversation.'}</h2>
               <div className="report-reflections">
                 {(report.questions || []).map((question, index) => report.answers?.[index] && (
                   <article key={`${question}-${index}`}>
@@ -420,6 +629,27 @@ export default function Session() {
                   </article>
                 ))}
               </div>
+              {(report.summary || report.closing) && (
+                <div className="closing-observation report-summary">
+                  <span>Session summary</span>
+                  <p>{report.summary || report.closing}</p>
+                </div>
+              )}
+              {!!report.commitments?.length && (
+                <div className="commitment-list report-commitments history-commitments">
+                  {report.commitments.map((item) => {
+                    const status = commitmentStatus(item, pastTaskEvidence, selectedDate);
+                    const ItemIcon = status.state === 'done' ? IconCheck : status.state === 'unknown' ? IconClock : IconX;
+                    return (
+                      <div className={`is-${status.state}`} key={typeof item === 'string' ? item : item.id || item.content}>
+                        <ItemIcon size={16} />
+                        <span>{commitmentContent(item)}</span>
+                        <small>{status.label}</small>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </>
           ) : (
             <div className="quiet-empty"><IconClock size={24} /><p>No session was recorded on this day.</p></div>
@@ -455,15 +685,22 @@ export default function Session() {
       ) : sessionComplete ? (
         <section className="session-complete">
           <span><IconCheck size={25} /></span>
-          <p className="eyebrow">Session complete</p>
-          <h2>The day has a defined structure.</h2>
-          {entry.closing && <p className="session-closing-copy">{entry.closing}</p>}
+          <p className="eyebrow">Today&apos;s saved session</p>
+          <h2>Today&apos;s commitments.</h2>
+          {(entry.summary || entry.closing) && (
+            <div className="closing-observation">
+              <span>Session summary</span>
+              <p>{entry.summary || entry.closing}</p>
+            </div>
+          )}
           <div className="commitment-list">
-            {(entry.commitments || []).map((item) => <div key={item}><IconCheck size={15} /><span>{item}</span></div>)}
+            {(entry.commitments || []).map((item) => (
+              <div key={typeof item === 'string' ? item : item.id || item.content}>
+                <IconCheck size={15} /><span>{commitmentContent(item)}</span>
+              </div>
+            ))}
+            {!entry.commitments?.length && <div><IconCheck size={15} /><span>No commitments were recorded.</span></div>}
           </div>
-          <button type="button" className="quiet-button" onClick={() => { setStep(0); setEntry({ ...entry, complete: false }); }}>
-            Review reflections
-          </button>
         </section>
       ) : step === 0 ? (
         <section className="coaching-stage mind-dump-stage">
@@ -479,18 +716,20 @@ export default function Session() {
             </div>
             <label className="reflection-field mind-dump-field">
               <span className="sr-only">{MIND_DUMP.question}</span>
-              <textarea
+              <VoiceTextarea
                 rows={10}
                 value={answers[0] || ''}
-                onChange={(event) => setAnswers({ ...answers, 0: event.target.value })}
+                onValueChange={(value) => setAnswers({ ...answers, 0: value })}
+                onDictationEnd={(value) => saveDictatedAnswer(0, value)}
+                onKeyDown={(event) => advanceWithKeyboard(event, continueSession, !answers[0]?.trim())}
                 placeholder={MIND_DUMP.placeholder}
                 autoFocus
               />
             </label>
             <div className="coaching-actions">
               <button type="button" className="back-button" onClick={() => setStarted(false)} aria-label="Leave session"><IconArrowLeft size={19} /></button>
-              <button type="button" className="gold-button" onClick={continueSession} disabled={!answers[0]?.trim()}>
-                Continue <IconArrowRight size={19} />
+              <button type="button" className="gold-button" onClick={continueSession} disabled={!answers[0]?.trim()} aria-keyshortcuts="Meta+Enter Control+Enter">
+                Continue <span className="keyboard-shortcut" aria-hidden>⌘ ↵</span> <IconArrowRight size={19} />
               </button>
             </div>
           </article>
@@ -514,18 +753,20 @@ export default function Session() {
                   <div className="coach-observation"><span>Coach observation</span><p>{card.observation}</p></div>
                   <label className="reflection-field">
                     <span>{card.question}</span>
-                    <textarea
+                    <VoiceTextarea
                       rows={6}
                       value={answers[step] || ''}
-                      onChange={(event) => setAnswers({ ...answers, [step]: event.target.value })}
+                      onValueChange={(value) => setAnswers({ ...answers, [step]: value })}
+                      onDictationEnd={(value) => saveDictatedAnswer(step, value)}
+                      onKeyDown={(event) => advanceWithKeyboard(event, continueSession, !answers[step]?.trim())}
                       placeholder={card.placeholder}
                       autoFocus
                     />
                   </label>
                   <div className="coaching-actions">
                     <button type="button" className="back-button" onClick={() => setStep(step - 1)} aria-label="Previous conversation"><IconArrowLeft size={19} /></button>
-                    <button type="button" className="gold-button" onClick={continueSession} disabled={!answers[step]?.trim()}>
-                      Continue <IconArrowRight size={19} />
+                    <button type="button" className="gold-button" onClick={continueSession} disabled={!answers[step]?.trim()} aria-keyshortcuts="Meta+Enter Control+Enter">
+                      Continue <span className="keyboard-shortcut" aria-hidden>⌘ ↵</span> <IconArrowRight size={19} />
                     </button>
                   </div>
                 </>
@@ -554,8 +795,16 @@ export default function Session() {
           </div>
           <div className="coaching-actions">
             <button type="button" className="back-button" onClick={() => setStep(coachingCards.length)} aria-label="Previous conversation"><IconArrowLeft size={19} /></button>
-            <button type="button" className="gold-button" onClick={commit} disabled={closingLoading}>
-              I Commit <IconCheck size={19} />
+            <button
+              type="button"
+              className="gold-button"
+              onClick={commit}
+              onKeyDown={(event) => advanceWithKeyboard(event, commit, closingLoading)}
+              disabled={closingLoading}
+              aria-keyshortcuts="Meta+Enter Control+Enter"
+              autoFocus
+            >
+              I Commit <span className="keyboard-shortcut" aria-hidden>⌘ ↵</span> <IconCheck size={19} />
             </button>
           </div>
         </section>

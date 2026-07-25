@@ -13,6 +13,8 @@ const CORE_PERSONA_COLUMNS = new Set([
   'Systems',
   'Habits to Add',
   'Habits to stop',
+  'Coach Notes',
+  'Patterns',
 ]);
 
 function truncate(text, max) {
@@ -20,7 +22,7 @@ function truncate(text, max) {
   return value.length > max ? `${value.slice(0, max)}…` : value;
 }
 
-export async function askCoach(systemPrompt, messages) {
+export async function askCoach(systemPrompt, messages, options = {}) {
   const token = await getAuthToken();
   const compactMessages = messages
     .slice(-MAX_HISTORY_MESSAGES)
@@ -31,6 +33,7 @@ export async function askCoach(systemPrompt, messages) {
     body: JSON.stringify({
       systemPrompt: truncate(systemPrompt, 9000),
       messages: compactMessages,
+      maxOutputTokens: options.maxOutputTokens,
     }),
   });
   if (!res.ok) {
