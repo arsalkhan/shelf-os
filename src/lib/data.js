@@ -1,4 +1,15 @@
-import { doc, getDoc, setDoc, collection, query, orderBy, getDocs, limit } from 'firebase/firestore';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocFromCache,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  setDoc,
+  where,
+} from 'firebase/firestore';
 import { db } from './firebase';
 import { format } from 'date-fns';
 
@@ -43,6 +54,47 @@ export async function getHistory(uid, count = 30) {
   const q = query(collection(db, 'users', uid, 'history'), orderBy('date', 'desc'), limit(count));
   const snap = await getDocs(q);
   return snap.docs.map((d) => d.data());
+}
+
+// ---- Visualization cache and compact weekly evidence ----
+export async function getCachedVisualization(uid, timeframe) {
+  try {
+    const snap = await getDocFromCache(doc(db, 'users', uid, 'visualizations', timeframe));
+    return snap.exists() ? snap.data() : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function getVisualization(uid, timeframe) {
+  const snap = await getDoc(doc(db, 'users', uid, 'visualizations', timeframe));
+  return snap.exists() ? snap.data() : null;
+}
+
+export async function saveVisualization(uid, timeframe, value) {
+  await setDoc(
+    doc(db, 'users', uid, 'visualizations', timeframe),
+    value,
+    { merge: true }
+  );
+}
+
+export async function getVisualizationEvidence(uid, startDate) {
+  const q = query(
+    collection(db, 'users', uid, 'visualizationEvidence'),
+    where('weekStart', '>=', startDate),
+    orderBy('weekStart', 'desc'),
+    limit(600)
+  );
+  const snap = await getDocs(q);
+  return snap.docs.map((item) => item.data());
+}
+
+export async function saveVisualizationEvidenceWeek(uid, week) {
+  await setDoc(
+    doc(db, 'users', uid, 'visualizationEvidence', week.weekStart),
+    week
+  );
 }
 
 // ---- Manually-added tasks (separate from Todoist-synced ones, still shown together) ----

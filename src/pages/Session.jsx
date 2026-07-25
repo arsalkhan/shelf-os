@@ -22,6 +22,7 @@ import {
   todayKey,
 } from '../lib/data';
 import { getCompletedByDueDate, getTasks } from '../lib/todoist';
+import { applyCoachTodoistActions } from '../lib/todoistCommitments';
 import { getRangeEntries } from '../lib/toggl';
 import { getEventsForDate, hasAccess } from '../lib/calendar';
 import { askCoach } from '../lib/coach';
@@ -210,6 +211,22 @@ function parseCoachPackage(text) {
       placeholder: 'Answer with the specific constraint, decision, or pattern…',
       icon: CARD_ICONS[index % CARD_ICONS.length],
     })).filter((card) => card.observation && card.question),
+    taskActions: (Array.isArray(parsed.taskActions) ? parsed.taskActions : []).slice(0, 6).map((action) => ({
+      action: action.action === 'reschedule' ? 'reschedule' : 'create',
+      taskId: action.taskId ? String(action.taskId) : '',
+      content: String(action.content || '').trim(),
+      shelfArea: ['S', 'H', 'E', 'L', 'F'].includes(String(action.shelfArea || '').toUpperCase())
+        ? String(action.shelfArea).toUpperCase()
+        : 'F',
+      dueDate: /^\d{4}-\d{2}-\d{2}$/.test(String(action.dueDate || ''))
+        ? String(action.dueDate)
+        : format(new Date(), 'yyyy-MM-dd'),
+      dueTime: /^\d{2}:\d{2}$/.test(String(action.dueTime || '')) ? String(action.dueTime) : '',
+      reason: String(action.reason || '').trim(),
+    })).filter((action) => (
+      (action.action === 'create' && action.content)
+      || (action.action === 'reschedule' && action.taskId)
+    )),
   };
 }
 
@@ -220,6 +237,7 @@ function restoreCoachPackage(storedEntry) {
       ...card,
       icon: CARD_ICONS[index % CARD_ICONS.length],
     })),
+    taskActions: Array.isArray(storedEntry?.coachTaskActions) ? storedEntry.coachTaskActions : [],
   };
 }
 
@@ -277,6 +295,7 @@ function fallbackPackage({ tasks, entries, goal }) {
       ? `Yesterday produced ${completed} completed commitments from ${tasks.length} scheduled tasks and ${formatDuration(tracked)} of tracked time. Today’s session is prepared around the gap between stated priorities and actual allocation.`
       : `Yesterday has ${formatDuration(tracked)} of tracked time but no clear task plan. Today’s session is prepared around restoring a measurable structure.`,
     cards,
+    taskActions: [],
   };
 }
 
@@ -288,8 +307,13 @@ function prepareSession(date, evidence, fallback) {
 Use only the supplied evidence. Never invent a count, duration, recurrence, causal claim, health fact, or percentage.
 Create exactly three coaching conversations. Each must focus on one concrete discrepancy, allocation, pattern, or goal-alignment question.
 Each observation must cite specific supplied evidence. Questions must require reflection, not yes/no answers.
+Todoist is the only source of truth for commitments.
+You may propose up to four Todoist actions:
+- create: only when today's existing Todoist plan lacks a necessary high-impact action. Assign one SHELF code, due date, and HH:mm due time so it appears on the Calendar timeline.
+- reschedule: only for an explicitly supplied incomplete Todoist task. Reuse its exact task ID and choose a realistic new date and HH:mm time.
+Never duplicate an existing task. Never turn prose into a commitment unless it will be created in Todoist.
 Return strict JSON only:
-{"brief":"2 concise sentences","cards":[{"eyebrow":"short evidence label","title":"2-5 words","metric":"short real value","metricLabel":"what the value means","observation":"2 concise evidence-based sentences","question":"one direct question"}]}`,
+{"brief":"2 concise sentences","cards":[{"eyebrow":"short evidence label","title":"2-5 words","metric":"short real value","metricLabel":"what the value means","observation":"2 concise evidence-based sentences","question":"one direct question"}],"taskActions":[{"action":"create|reschedule","taskId":"exact id for reschedule or empty","content":"task title for create","shelfArea":"S|H|E|L|F","dueDate":"YYYY-MM-DD","dueTime":"HH:mm","reason":"brief goal link"}]}`,
     sessionEvidenceContext(evidence),
     8500
   );
@@ -349,7 +373,7 @@ export default function Session() {
   const [entry, setEntry] = useState(initialEntry);
   const [history, setHistory] = useState([]);
   const [tasks, setTasks] = useState([]);
-  const [prepared, setPrepared] = useState({ brief: '', cards: [] });
+  const [prepared, setPrepared] = useState({ brief: '', cards: [], taskActions: [] });
   const [evidence, setEvidence] = useState({});
   const [loading, setLoading] = useState(!isFinishedSession(initialEntry));
   const [started, setStarted] = useState(isFinishedSession(initialEntry));
@@ -358,6 +382,9 @@ export default function Session() {
   const [closing, setClosing] = useState('');
   const [closingLoading, setClosingLoading] = useState(false);
   const [saveState, setSaveState] = useState('');
+  const [taskSyncing, setTaskSyncing] = useState(false);
+  const [taskSyncError, setTaskSyncError] = useState('');
+  const [todoistLiveAvailable, setTodoistLiveAvailable] = useState(false);
   const [pastTaskEvidence, setPastTaskEvidence] = useState({ active: [], completed: [], available: false });
 
   useEffect(() => {
@@ -384,9 +411,24 @@ export default function Session() {
       setPrepared(savedPackage);
       setEvidence({});
       setPastTaskEvidence({ active: [], completed: [], available: false });
+      setTaskSyncError('');
+      setTodoistLiveAvailable(false);
 
       const completedToday = selectedDate === currentDate && isFinishedSession(storedEntry);
       if (completedToday) {
+        const [activeResult, completedResult] = await Promise.allSettled([
+          getTasks('today'),
+          getCompletedByDueDate(currentDate),
+        ]);
+        if (!active) return;
+        const activeTasks = activeResult.status === 'fulfilled' ? activeResult.value || [] : [];
+        const completedTasks = completedResult.status === 'fulfilled' ? completedResult.value || [] : [];
+        const liveTodoistTasks = new Map(
+          [...activeTasks, ...completedTasks].map((task) => [String(task.id), task])
+        );
+        setTodoistLiveAvailable(
+          activeResult.status === 'fulfilled' && completedResult.status === 'fulfilled'
+        );
         const recoveredEntry = {
           ...storedEntry,
           complete: true,
@@ -394,7 +436,7 @@ export default function Session() {
         };
         setEntry(recoveredEntry);
         cacheSession(uid, currentDate, recoveredEntry);
-        setTasks([]);
+        setTasks([...liveTodoistTasks.values()]);
         setStarted(true);
         setLoading(false);
         if (!remoteEntry?.complete || remoteEntry.updatedAt !== recoveredEntry.updatedAt) {
@@ -457,10 +499,11 @@ export default function Session() {
             })).filter((item) => item.answer),
           }));
         const yesterdayTaskData = [...uniqueYesterdayTasks.values()].slice(0, 30).map((task) => ({
+          id: String(task.id),
           content: task.content,
           completed: Boolean(task.completed),
           priority: task.priority,
-          shelfArea: getTaskShelfArea(task).label,
+          shelfArea: getTaskShelfArea(task).code,
           scheduledAt: task.due?.datetime || task.due?.date || null,
         }));
         const yesterdayEntryData = (yesterdayEntries || []).slice(0, 30).map((item) => ({
@@ -483,9 +526,10 @@ export default function Session() {
           })),
           previousSessions,
           todayTasks: dateTasks.slice(0, 25).map((task) => ({
+            id: String(task.id),
             content: task.content,
             priority: task.priority,
-            shelfArea: getTaskShelfArea(task).label,
+            shelfArea: getTaskShelfArea(task).code,
             scheduledAt: task.due?.datetime || task.due?.date || null,
           })),
         };
@@ -539,15 +583,15 @@ export default function Session() {
   const totalSteps = coachingCards.length + 2;
   const sessionComplete = isFinishedSession(entry);
 
-  function currentCommitments() {
-    return sortedTasks.filter((task) => !task.completed).slice(0, 4).map((task) => ({
+  function commitmentRecords(sourceTasks = sortedTasks) {
+    return sourceTasks.filter((task) => !task.completed).map((task) => ({
       id: String(task.id),
       content: task.content,
       scheduledAt: task.due?.datetime || task.due?.date || currentDate,
     }));
   }
 
-  async function persist(nextAnswers, complete = false, closingText = closing) {
+  async function persist(nextAnswers, complete = false, closingText = closing, commitments = commitmentRecords()) {
     setSaveState('saving');
     try {
       const payload = {
@@ -556,10 +600,11 @@ export default function Session() {
         answers: nextAnswers,
         coachBrief: prepared.brief,
         coachCards: coachingCards.map(({ icon: _icon, ...card }) => card),
+        coachTaskActions: prepared.taskActions || [],
         complete,
         closing: closingText,
         summary: closingText,
-        commitments: currentCommitments(),
+        commitments,
       };
       const optimisticEntry = {
         ...entry,
@@ -599,17 +644,29 @@ export default function Session() {
   }
 
   async function commit() {
-    await persist(answers, true);
-    const questions = [MIND_DUMP.question, ...coachingCards.map((card) => card.question)];
-    void recordCoachMemory({
-      uid,
-      date: currentDate,
-      questions,
-      answers,
-      summary: closing,
-      commitments: currentCommitments(),
-      evidence,
-    }).catch(() => {});
+    setTaskSyncing(true);
+    setTaskSyncError('');
+    try {
+      const syncedTasks = await applyCoachTodoistActions(prepared.taskActions || []);
+      setTasks(syncedTasks || []);
+      setTodoistLiveAvailable(true);
+      const commitments = commitmentRecords(syncedTasks || []);
+      await persist(answers, true, closing, commitments);
+      const questions = [MIND_DUMP.question, ...coachingCards.map((card) => card.question)];
+      void recordCoachMemory({
+        uid,
+        date: currentDate,
+        questions,
+        answers,
+        summary: closing,
+        commitments,
+        evidence,
+      }).catch(() => {});
+    } catch (error) {
+      setTaskSyncError(error.message || 'Could not sync commitments to Todoist.');
+    } finally {
+      setTaskSyncing(false);
+    }
   }
 
   function saveDictatedAnswer(index, value) {
@@ -714,12 +771,26 @@ export default function Session() {
             </div>
           )}
           <div className="commitment-list">
-            {(entry.commitments || []).map((item) => (
-              <div key={typeof item === 'string' ? item : item.id || item.content}>
-                <IconCheck size={15} /><span>{commitmentContent(item)}</span>
+            {sortedTasks.map((task) => {
+              const StatusIcon = task.completed ? IconCheck : IconClock;
+              return (
+                <div className={task.completed ? 'is-done' : 'is-open'} key={task.id}>
+                  <StatusIcon size={15} />
+                  <span>{task.content}</span>
+                  <small>{task.completed ? 'Completed' : 'Open in Todoist'}</small>
+                </div>
+              );
+            })}
+            {!sortedTasks.length && !todoistLiveAvailable && (entry.commitments || []).map((item) => (
+              <div className="is-open" key={typeof item === 'string' ? item : item.id || item.content}>
+                <IconClock size={15} />
+                <span>{commitmentContent(item)}</span>
+                <small>Saved Todoist snapshot</small>
               </div>
             ))}
-            {!entry.commitments?.length && <div><IconCheck size={15} /><span>No commitments were recorded.</span></div>}
+            {!sortedTasks.length && (todoistLiveAvailable || !entry.commitments?.length) && (
+              <div><IconClock size={15} /><span>No Todoist commitments are scheduled for today.</span></div>
+            )}
           </div>
         </section>
       ) : step === 0 ? (
@@ -806,25 +877,43 @@ export default function Session() {
             <p>{closingLoading ? 'Connecting the session…' : closing}</p>
           </div>
           <div className="commitment-list">
-            {sortedTasks.filter((task) => !task.completed).slice(0, 4).map((task) => (
+            {sortedTasks.filter((task) => !task.completed).map((task) => (
               <div key={task.id}><IconCheck size={15} /><span>{task.content}</span></div>
             ))}
             {!sortedTasks.some((task) => !task.completed) && (
-              <div><IconCheck size={15} /><span>{mission}</span></div>
+              <div><IconClock size={15} /><span>No Todoist tasks are currently scheduled for today.</span></div>
             )}
           </div>
+          {!!prepared.taskActions?.length && (
+            <div className="coach-todoist-plan">
+              <span>Coach-proposed Todoist changes</span>
+              {prepared.taskActions.map((action, index) => {
+                const existingTask = evidence.yesterdayTasks?.find((task) => String(task.id) === String(action.taskId));
+                const area = SHELF_AREAS.find((item) => item.code === action.shelfArea);
+                return (
+                  <div key={`${action.action}-${action.taskId || action.content}-${index}`}>
+                    <small>{action.action === 'create' ? 'Create' : 'Reschedule'} · {area?.label || 'Finance'}</small>
+                    <strong>{action.content || existingTask?.content || 'Todoist task'}</strong>
+                    <p>{action.dueDate}{action.dueTime ? ` at ${action.dueTime}` : ''}{action.reason ? ` · ${action.reason}` : ''}</p>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {taskSyncError && <p className="todoist-sync-error">{taskSyncError}</p>}
           <div className="coaching-actions">
             <button type="button" className="back-button" onClick={() => setStep(coachingCards.length)} aria-label="Previous conversation"><IconArrowLeft size={19} /></button>
             <button
               type="button"
               className="gold-button"
               onClick={commit}
-              onKeyDown={(event) => advanceWithKeyboard(event, commit, closingLoading)}
-              disabled={closingLoading}
+              onKeyDown={(event) => advanceWithKeyboard(event, commit, closingLoading || taskSyncing)}
+              disabled={closingLoading || taskSyncing}
               aria-keyshortcuts="Meta+Enter Control+Enter"
               autoFocus
             >
-              I Commit <span className="keyboard-shortcut" aria-hidden>⌘ ↵</span> <IconCheck size={19} />
+              {taskSyncing ? 'Syncing Todoist…' : prepared.taskActions?.length ? 'Sync & Commit' : 'I Commit'}
+              <span className="keyboard-shortcut" aria-hidden>⌘ ↵</span> <IconCheck size={19} />
             </button>
           </div>
         </section>

@@ -20,6 +20,12 @@ export async function handler(event) {
   try {
     let res, data;
     switch (action) {
+      case 'getProjects': {
+        res = await fetch(`${api}/projects?limit=200`, { headers });
+        data = await res.json();
+        if (res.ok) data = data.results || [];
+        break;
+      }
       case 'getTasks': {
         const filter = payload?.filter || 'today | overdue';
         const endpoint = filter === 'all'

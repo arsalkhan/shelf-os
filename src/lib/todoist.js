@@ -10,11 +10,15 @@ async function call(action, payload) {
     headers: { Authorization: `Bearer ${token}` },
     body: JSON.stringify({ action, payload }),
   });
-  if (!res.ok) throw new Error(`Todoist ${action} failed: ${res.status}`);
-  return res.json();
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || data.message || `Todoist ${action} failed: ${res.status}`);
+  }
+  return data;
 }
 
 export const getTasks = (filter) => call('getTasks', { filter });
+export const getProjects = () => call('getProjects', {});
 export const completeTask = (taskId) => call('completeTask', { taskId });
 export const createTask = (task) => call('createTask', task);
 export const updateTask = (taskId, patch) => call('updateTask', { taskId, patch });

@@ -17,7 +17,7 @@ import {
   getTasks,
   updateTask,
 } from '../lib/todoist';
-import { todayKey } from '../lib/data';
+import { saveDailySummary, todayKey } from '../lib/data';
 import { SHELF_AREAS } from '../lib/settings';
 import { getTaskShelfArea, labelsForShelfArea } from '../lib/shelf';
 
@@ -46,10 +46,6 @@ function taskStart(task) {
   return safeDate(task.due?.datetime || task.due?.date);
 }
 
-function timeLabel(date) {
-  return format(date, date.getMinutes() ? 'h:mm a' : 'h a');
-}
-
 function durationLabel(seconds) {
   const mins = Math.max(1, Math.round(seconds / 60));
   if (mins >= 60) {
@@ -68,7 +64,7 @@ function blockPosition(date, durationMinutes) {
 }
 
 export default function Calendar() {
-  const { settings } = useApp();
+  const { settings, uid } = useApp();
   const [selectedDate, setSelectedDate] = useState(todayKey());
   const [tasks, setTasks] = useState([]);
   const [events, setEvents] = useState([]);
@@ -90,13 +86,32 @@ export default function Calendar() {
       const uniqueTasks = new Map(
         [...activeTasks, ...completedTasks].map((task) => [String(task.id), task])
       );
-      setTasks([...uniqueTasks.values()]);
+      const dayTasks = [...uniqueTasks.values()];
+      setTasks(dayTasks);
       setEntries(tracked || []);
       setEvents(calendarEvents || []);
       setLoading(false);
+      if (uid) {
+        const shelfMinutes = Object.fromEntries(SHELF_AREAS.map((area) => [area.code, 0]));
+        for (const entry of tracked || []) {
+          const areaCode = Object.entries(settings.togglProjectIds || {}).find(
+            ([, projectId]) => projectId && String(projectId) === String(entry.project_id)
+          )?.[0];
+          if (!areaCode) continue;
+          const seconds = entry.duration > 0
+            ? entry.duration
+            : Math.max(0, (Date.now() - new Date(entry.start).getTime()) / 1000);
+          shelfMinutes[areaCode] += Math.round(seconds / 60);
+        }
+        void saveDailySummary(uid, selectedDate, {
+          date: selectedDate,
+          tasksCompleted: dayTasks.filter((task) => task.completed).length,
+          shelfMinutes,
+        }).catch(() => {});
+      }
     })();
     return () => { active = false; };
-  }, [selectedDate, settings.googleCalendarId]);
+  }, [selectedDate, settings.googleCalendarId, settings.togglProjectIds, uid]);
 
   const planned = useMemo(() => [
     ...events.map((event) => ({
@@ -145,6 +160,7 @@ export default function Calendar() {
   }).filter((block) => block.date).sort((a, b) => a.date - b.date), [entries, settings.togglProjectIds]);
 
   const trackedMinutes = Math.round(actual.reduce((total, block) => total + block.duration, 0));
+  const todoistCommitmentCount = tasks.length;
   const timelineHeight = (END_HOUR - START_HOUR) * HOUR_HEIGHT;
   const selectedDayType = selectedDate < todayKey()
     ? 'Daily report'
@@ -201,7 +217,7 @@ export default function Calendar() {
           <strong>{format(parseISO(selectedDate), 'EEEE, MMMM d')}</strong>
         </div>
         <div className="comparison-stats">
-          <span><b>{planned.length}</b> planned</span>
+          <span><b>{todoistCommitmentCount}</b> Todoist commitments</span>
           <span><b>{Math.floor(trackedMinutes / 60)}h {trackedMinutes % 60}m</b> tracked</span>
         </div>
       </section>
@@ -299,10 +315,9 @@ export default function Calendar() {
                     '--block-accent': block.accent,
                     '--block-delay': `${Math.min(index * 35, 350)}ms`,
                   }}
+                  aria-label={`${block.title}, ${block.durationLabel}`}
                 >
-                  <header><time>{timeLabel(block.date)}</time><b>{block.durationLabel}</b></header>
-                  <strong>{block.title}</strong>
-                  <span>{block.meta}</span>
+                  <header><strong>{block.title}</strong><b>{block.durationLabel}</b></header>
                 </article>
               ))}
               {!actual.length && (
