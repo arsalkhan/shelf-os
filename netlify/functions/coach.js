@@ -3,7 +3,8 @@
 // https://ai.google.dev/gemini-api/docs
 import { requireOwner } from './_auth.js';
 
-const MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite'];
+const MODELS = ['gemini-3.5-flash', 'gemini-2.5-flash'];
+const RETRYABLE_MODEL_STATUSES = new Set([404, 429]);
 
 export async function handler(event) {
   const authError = await requireOwner(event);
@@ -38,7 +39,7 @@ export async function handler(event) {
 
     let res;
     let data;
-    for (const model of MODELS) {
+    for (const [index, model] of MODELS.entries()) {
       res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`,
         {
@@ -48,7 +49,8 @@ export async function handler(event) {
         }
       );
       data = await res.json();
-      if (res.status !== 429) break;
+      const hasFallback = index < MODELS.length - 1;
+      if (!hasFallback || !RETRYABLE_MODEL_STATUSES.has(res.status)) break;
     }
 
     if (!res.ok) {
