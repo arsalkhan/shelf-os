@@ -3,7 +3,7 @@
 // https://ai.google.dev/gemini-api/docs
 import { requireOwner } from './_auth.js';
 
-const MODEL = 'gemini-2.5-flash';
+const MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite'];
 
 export async function handler(event) {
   const authError = await requireOwner(event);
@@ -17,25 +17,49 @@ export async function handler(event) {
   const { systemPrompt, messages } = JSON.parse(event.body || '{}');
   // messages: [{ role: 'user'|'model', text: '...' }, ...]
 
-  const contents = (messages || []).map((m) => ({
+  const recentMessages = (messages || []).slice(-8);
+  const firstUserIndex = recentMessages.findIndex((message) => message.role === 'user');
+  const conversationalMessages = firstUserIndex >= 0 ? recentMessages.slice(firstUserIndex) : [];
+  const contents = conversationalMessages.map((m) => ({
     role: m.role === 'assistant' ? 'model' : 'user',
-    parts: [{ text: m.text }],
+    parts: [{ text: String(m.text || '').slice(0, 2000) }],
   }));
 
   try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${key}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+    const requestBody = JSON.stringify({
+      system_instruction: { parts: [{ text: systemPrompt || '' }] },
+      contents,
+      generationConfig: {
+        maxOutputTokens: 500,
+        temperature: 0.6,
+        thinkingConfig: { thinkingBudget: 0 },
+      },
+    });
+
+    let res;
+    let data;
+    for (const model of MODELS) {
+      res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: requestBody,
+        }
+      );
+      data = await res.json();
+      if (res.status !== 429) break;
+    }
+
+    if (!res.ok) {
+      return {
+        statusCode: res.status,
         body: JSON.stringify({
-          system_instruction: { parts: [{ text: systemPrompt || '' }] },
-          contents,
+          error: data?.error?.message || 'Gemini request failed',
+          code: data?.error?.status || 'GEMINI_ERROR',
         }),
-      }
-    );
-    const data = await res.json();
-    if (!res.ok) return { statusCode: res.status, body: JSON.stringify(data) };
+      };
+    }
 
     const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text).join('') || '';
     return { statusCode: 200, body: JSON.stringify({ text }) };

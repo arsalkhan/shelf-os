@@ -1,11 +1,47 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
+import DateStrip from '../components/DateStrip';
 import { SHELF_AREAS } from '../lib/settings';
-import { getTasks, completeTask } from '../lib/todoist';
+import { getTasks, completeTask, getCompletedByDueDate } from '../lib/todoist';
 import { getTodayEntries } from '../lib/toggl';
 import { getTodayEvents, hasAccess } from '../lib/calendar';
 import { getHistory, saveDailySummary, todayKey } from '../lib/data';
 import { format, parseISO } from 'date-fns';
+import { IconCheck, IconLock, IconPencil } from '@tabler/icons-react';
+
+const PRIORITY_META = {
+  4: { label: 'Urgent', className: 'priority-urgent' },
+  3: { label: 'High', className: 'priority-high' },
+  2: { label: 'Medium', className: 'priority-medium' },
+  1: { label: 'Normal', className: 'priority-normal' },
+};
+
+function taskDateTime(task) {
+  if (task.due?.datetime) return task.due.datetime;
+  return task.due?.date?.includes('T') ? task.due.date : null;
+}
+
+function taskTimestamp(task) {
+  const dateTime = taskDateTime(task);
+  if (!dateTime) return Number.POSITIVE_INFINITY;
+  const timestamp = parseISO(dateTime).getTime();
+  return Number.isNaN(timestamp) ? Number.POSITIVE_INFINITY : timestamp;
+}
+
+function agendaTime(task) {
+  const dateTime = taskDateTime(task);
+  if (!dateTime) return 'Anytime';
+  const date = parseISO(dateTime);
+  return format(date, date.getMinutes() === 0 ? 'h a' : 'h:mm a');
+}
+
+function sortAgenda(tasks) {
+  return [...tasks].sort((a, b) => {
+    const timeDifference = taskTimestamp(a) - taskTimestamp(b);
+    if (timeDifference !== 0) return timeDifference;
+    return (b.priority || 1) - (a.priority || 1);
+  });
+}
 
 function minutesByArea(entries, projectIds) {
   const totals = Object.fromEntries(SHELF_AREAS.map((a) => [a.code, 0]));
@@ -21,17 +57,15 @@ function minutesByArea(entries, projectIds) {
 export default function Home() {
   const { uid, settings } = useApp();
   const [tasks, setTasks] = useState([]);
+  const [selectedDate, setSelectedDate] = useState(todayKey());
+  const [tasksLoading, setTasksLoading] = useState(true);
   const [events, setEvents] = useState([]);
   const [shelfMinutes, setShelfMinutes] = useState({});
   const [history, setHistory] = useState([]);
   const [error, setError] = useState('');
+  const taskCacheRef = useRef(new Map());
 
-  async function load() {
-    try {
-      const t = await getTasks('today');
-      setTasks((t || []).sort((a, b) => (b.priority || 1) - (a.priority || 1)));
-    } catch { setError((e) => e || 'Connect Todoist in Netlify env vars to see tasks.'); }
-
+  async function loadOverview() {
     try {
       if (settings.togglWorkspaceId) {
         const entries = await getTodayEntries();
@@ -48,10 +82,51 @@ export default function Home() {
     }
   }
 
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, [uid, settings.togglWorkspaceId]);
+  useEffect(() => { loadOverview(); /* eslint-disable-next-line */ }, [uid, settings.togglWorkspaceId]);
+
+  useEffect(() => {
+    let active = true;
+    const cached = taskCacheRef.current.get(selectedDate);
+    if (cached) {
+      setTasks(cached);
+      setTasksLoading(false);
+      return () => { active = false; };
+    }
+
+    setTasksLoading(true);
+    setError('');
+    (async () => {
+      try {
+        const filter = selectedDate === todayKey() ? 'today' : selectedDate;
+        const [activeTasks, completedTasks] = await Promise.all([
+          getTasks(filter),
+          selectedDate <= todayKey() ? getCompletedByDueDate(selectedDate) : Promise.resolve([]),
+        ]);
+        const uniqueTasks = new Map();
+        [...(activeTasks || []), ...(completedTasks || [])].forEach((task) => {
+          uniqueTasks.set(String(task.id), task);
+        });
+        const next = sortAgenda([...uniqueTasks.values()]);
+        taskCacheRef.current.set(selectedDate, next);
+        if (active) setTasks(next);
+      } catch {
+        if (active) setError('Could not load Todoist tasks for this date.');
+      } finally {
+        if (active) setTasksLoading(false);
+      }
+    })();
+    return () => { active = false; };
+  }, [selectedDate]);
 
   async function markDone(task) {
+    if (selectedDate !== todayKey()) return;
     setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, completed: true } : t)));
+    taskCacheRef.current.set(
+      selectedDate,
+      (taskCacheRef.current.get(selectedDate) || []).map((item) => (
+        item.id === task.id ? { ...item, completed: true } : item
+      ))
+    );
     try {
       await completeTask(task.id);
       if (uid) {
@@ -62,55 +137,87 @@ export default function Home() {
   }
 
   const totalMinutes = Object.values(shelfMinutes).reduce((a, b) => a + b, 0) || 1;
+  const isTodaySelected = selectedDate === todayKey();
+  const selectedDateLabel = format(parseISO(selectedDate), 'EEEE, MMMM d');
+  const markedTaskDates = new Set(
+    [...taskCacheRef.current.entries()]
+      .filter(([, dateTasks]) => dateTasks.length > 0)
+      .map(([date]) => date)
+  );
 
   return (
-    <div className="max-w-3xl mx-auto px-4 py-8 space-y-10">
-      <header>
-        <h1 className="font-display text-3xl">{format(new Date(), 'EEEE, MMMM d')}</h1>
-        <p className="text-sm mt-1" style={{ color: 'var(--paper-dim)' }}>
-          Here's what matters today.
-        </p>
-      </header>
+    <div className="home-page">
+      <DateStrip
+        selectedDate={selectedDate}
+        onSelect={setSelectedDate}
+        title={<>Plan your <em>day.</em></>}
+        futureDays={14}
+        markedDates={markedTaskDates}
+        ariaLabel="Task dates"
+      />
 
+      <div className="home-content">
       {error && (
         <div className="text-sm rounded-md px-4 py-3" style={{ background: 'var(--ink-raised)', color: 'var(--paper-dim)' }}>
           {error}
         </div>
       )}
 
-      {/* Most important tasks */}
-      <section>
-        <h2 className="font-display text-sm uppercase tracking-wide mb-3" style={{ color: 'var(--paper-dim)' }}>
-          Most important today
-        </h2>
-        <ul className="space-y-2">
-          {tasks.length === 0 && (
-            <li className="text-sm" style={{ color: 'var(--paper-dim)' }}>Nothing synced from Todoist yet.</li>
+      <section className="agenda-section">
+        <header className="agenda-heading">
+          <div>
+            <p>{isTodaySelected ? 'Present day' : selectedDate < todayKey() ? 'Past schedule' : 'Upcoming'}</p>
+            <h2>{selectedDateLabel}</h2>
+          </div>
+          <span className={isTodaySelected ? 'is-editable' : 'is-readonly'}>
+            {isTodaySelected ? <IconPencil size={12} /> : <IconLock size={12} />}
+            {isTodaySelected ? `${tasks.filter((task) => !task.completed).length} left` : 'Read only'}
+          </span>
+        </header>
+        <ul className="agenda-list">
+          {tasksLoading && (
+            <li className="agenda-empty">Loading this date…</li>
           )}
-          {tasks.map((task) => (
+          {!tasksLoading && tasks.length === 0 && (
+            <li className="agenda-empty">Nothing scheduled on this date.</li>
+          )}
+          {!tasksLoading && tasks.map((task, index) => {
+            const priority = PRIORITY_META[task.priority] || PRIORITY_META[1];
+            return (
             <li
               key={task.id}
-              className="flex items-center gap-3 rounded-md px-4 py-3"
-              style={{ background: 'var(--ink-raised)' }}
+              className={[
+                'agenda-row',
+                priority.className,
+                task.completed ? 'is-complete' : '',
+                !isTodaySelected ? 'is-readonly' : '',
+              ].filter(Boolean).join(' ')}
+              style={{ '--agenda-delay': `${Math.min(index * 35, 280)}ms` }}
             >
+              <time dateTime={taskDateTime(task) || task.due?.date || undefined}>
+                {agendaTime(task)}
+              </time>
+              <span className="agenda-node" aria-hidden />
+              <article className="agenda-card">
               <button
                 onClick={() => markDone(task)}
-                disabled={task.completed}
-                className="focus-ring w-5 h-5 rounded-full border shrink-0"
-                style={{
-                  borderColor: 'var(--shelf-h)',
-                  background: task.completed ? 'var(--shelf-h)' : 'transparent',
-                }}
-                aria-label="Mark done"
-              />
-              <span className={task.completed ? 'line-through opacity-50' : ''}>{task.content}</span>
-              {task.due?.datetime && (
-                <span className="ml-auto font-mono text-xs" style={{ color: 'var(--paper-dim)' }}>
-                  {format(parseISO(task.due.datetime), 'HH:mm')}
+                disabled={task.completed || !isTodaySelected}
+                className="agenda-checkbox focus-ring"
+                aria-label={`Mark ${task.content} complete`}
+              >
+                {task.completed && <IconCheck size={15} stroke={2.7} />}
+              </button>
+              <div className="agenda-card-copy">
+                <strong>{task.content}</strong>
+                <span>
+                  <i aria-hidden />
+                  {priority.label} priority
                 </span>
-              )}
+              </div>
+              </article>
             </li>
-          ))}
+            );
+          })}
         </ul>
       </section>
 
@@ -182,6 +289,7 @@ export default function Home() {
           </ul>
         )}
       </section>
+      </div>
     </div>
   );
 }

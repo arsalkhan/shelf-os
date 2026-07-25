@@ -67,6 +67,21 @@ export async function handler(event) {
         if (res.ok) data = data.results || [];
         break;
       }
+      case 'getCompletedByDueDate': {
+        const date = payload?.date;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) {
+          return { statusCode: 400, body: JSON.stringify({ error: 'Valid date required' }) };
+        }
+        const until = new Date(`${date}T00:00:00Z`);
+        until.setUTCDate(until.getUTCDate() + 1);
+        res = await fetch(
+          `${api}/tasks/completed/by_due_date?since=${encodeURIComponent(`${date}T00:00:00Z`)}&until=${encodeURIComponent(until.toISOString())}&limit=200`,
+          { headers }
+        );
+        data = await res.json();
+        if (res.ok) data = (data.items || []).map((task) => ({ ...task, completed: true }));
+        break;
+      }
       default:
         return { statusCode: 400, body: JSON.stringify({ error: 'Unknown action' }) };
     }

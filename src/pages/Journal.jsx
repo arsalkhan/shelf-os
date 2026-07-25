@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
-import { useApp } from '../context/AppContext';
-import { getJournalEntry, saveTodayJournalEntry, getRecentJournalEntries, todayKey } from '../lib/data';
-import { askCoach } from '../lib/coach';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { IconCheck, IconLock, IconPencil } from '@tabler/icons-react';
 import { format, parseISO } from 'date-fns';
+import { useApp } from '../context/AppContext';
+import DateStrip from '../components/DateStrip';
+import { getJournalEntry, saveTodayJournalEntry, getRecentJournalEntries, todayKey } from '../lib/data';
 
 const FALLBACK_QUESTIONS = [
   'What mattered most today?',
@@ -10,113 +11,157 @@ const FALLBACK_QUESTIONS = [
   'What do you want tomorrow to look like?',
 ];
 
+function greeting() {
+  const hour = new Date().getHours();
+  if (hour < 12) return 'Good morning';
+  if (hour < 18) return 'Good afternoon';
+  return 'Good evening';
+}
+
 export default function Journal() {
   const { uid } = useApp();
   const [today, setToday] = useState({ date: todayKey(), questions: FALLBACK_QUESTIONS });
   const [answers, setAnswers] = useState({});
   const [history, setHistory] = useState([]);
-  const [loadingQuestions, setLoadingQuestions] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const writingRef = useRef(false);
+  const [selectedDate, setSelectedDate] = useState(todayKey());
+  const [loading, setLoading] = useState(true);
+  const [saveState, setSaveState] = useState('');
+  const saveTimerRef = useRef(null);
+  const answersRef = useRef(answers);
+  const editVersionRef = useRef(0);
+
+  const currentDateKey = todayKey();
+  const entriesByDate = useMemo(
+    () => Object.fromEntries(history.map((entry) => [entry.date, entry])),
+    [history]
+  );
+  const isTodaySelected = selectedDate === currentDateKey;
+  const selectedEntry = isTodaySelected ? today : entriesByDate[selectedDate];
+
+  useEffect(() => {
+    answersRef.current = answers;
+  }, [answers]);
 
   useEffect(() => {
     if (!uid) return;
+    let active = true;
     (async () => {
-      const [entry, recent] = await Promise.all([
-        getJournalEntry(uid, todayKey()),
-        getRecentJournalEntries(uid, 14),
-      ]);
-      const past = recent.filter((r) => r.date !== todayKey());
-      setHistory(past);
-
-      if (entry) {
-        setToday(entry);
-        setAnswers(entry.answers || {});
-      } else {
-        setLoadingQuestions(true);
-        try {
-          const recap = past
-            .slice(0, 5)
-            .map((p) => `${p.date}: ${Object.values(p.answers || {}).join(' / ')}`)
-            .join('\n');
-          const text = await askCoach(
-            'You write exactly 3 short, specific daily journal questions (one per line, no numbering, ' +
-            'no preamble) for the user based on their recent entries below. Make at least one question ' +
-            'reference something concrete from their recent history if possible.',
-            [{ role: 'user', text: recap || 'No prior entries yet — ask 3 good opening questions.' }]
-          );
-          const lines = text.split('\n').map((l) => l.replace(/^[-*\d.]+\s*/, '').trim()).filter(Boolean);
-          if (lines.length >= 3 && !writingRef.current) {
-            setToday({ date: todayKey(), questions: lines.slice(0, 3) });
-          }
-        } catch { /* fall back to static questions */ }
-        setLoadingQuestions(false);
+      try {
+        const [entry, recent] = await Promise.all([
+          getJournalEntry(uid, currentDateKey),
+          getRecentJournalEntries(uid, 30),
+        ]);
+        if (!active) return;
+        setHistory(recent.filter((item) => item.date !== currentDateKey));
+        if (entry) {
+          setToday(entry);
+          setAnswers(entry.answers || {});
+        }
+      } finally {
+        if (active) setLoading(false);
       }
     })();
-  }, [uid]);
+    return () => {
+      active = false;
+      window.clearTimeout(saveTimerRef.current);
+    };
+  }, [uid, currentDateKey]);
 
-  async function save() {
-    await saveTodayJournalEntry(uid, { questions: today.questions, answers });
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
+  async function persistAnswers(nextAnswers = answersRef.current) {
+    window.clearTimeout(saveTimerRef.current);
+    const savingVersion = editVersionRef.current;
+    setSaveState('saving');
+    try {
+      await saveTodayJournalEntry(uid, { questions: today.questions, answers: nextAnswers });
+      setToday((entry) => ({ ...entry, answers: nextAnswers }));
+      if (editVersionRef.current === savingVersion) setSaveState('saved');
+    } catch {
+      setSaveState('error');
+    }
+  }
+
+  function updateAnswer(index, value) {
+    editVersionRef.current += 1;
+    setSaveState('saving');
+    const next = { ...answersRef.current, [index]: value };
+    answersRef.current = next;
+    setAnswers(next);
+    window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = window.setTimeout(() => persistAnswers(next), 700);
   }
 
   return (
-    <div className="max-w-2xl mx-auto px-4 py-8 space-y-10">
-      <header>
-        <h1 className="font-display text-3xl">Journal</h1>
-        <p className="text-sm mt-1" style={{ color: 'var(--paper-dim)' }}>
-          {loadingQuestions ? 'Preparing today\'s questions...' : "Today's entry"}
-        </p>
-      </header>
+    <div className="journal-page">
+      <DateStrip
+        selectedDate={selectedDate}
+        onSelect={setSelectedDate}
+        title={<>{greeting()}, <em>Arsal.</em></>}
+        disableFuture
+        markedDates={new Set([
+          ...Object.keys(entriesByDate),
+          ...(today.answers ? [currentDateKey] : []),
+        ])}
+        ariaLabel="Journal dates"
+      />
 
-      <section className="space-y-5">
-        {today.questions.map((q, i) => (
-          <div key={i}>
-            <label className="text-sm block mb-2">{q}</label>
-            <textarea
-              value={answers[i] || ''}
-              onChange={(e) => {
-                writingRef.current = true;
-                setAnswers((a) => ({ ...a, [i]: e.target.value }));
-              }}
-              rows={3}
-              className="focus-ring w-full text-sm rounded-md px-3 py-2"
-              style={{ background: 'var(--ink-raised)', border: '1px solid var(--ink-line)' }}
-            />
+      <section className="journal-entry">
+        <header className="journal-entry-header">
+          <div>
+            <p>{isTodaySelected ? 'Present day' : 'Journal archive'}</p>
+            <h2>{format(parseISO(selectedDate), 'EEEE, MMMM d')}</h2>
           </div>
-        ))}
-        <button
-          onClick={save}
-          className="focus-ring text-sm px-4 py-2 rounded-md font-display"
-          style={{ background: 'var(--shelf-s)', color: 'white' }}
-        >
-          {saved ? 'Saved ✓' : 'Save entry'}
-        </button>
-      </section>
+          <span className={isTodaySelected ? 'is-editable' : 'is-readonly'}>
+            {isTodaySelected ? <IconPencil size={14} /> : <IconLock size={14} />}
+            {isTodaySelected ? 'Editable' : 'Read only'}
+          </span>
+        </header>
 
-      <section>
-        <h2 className="font-display text-sm uppercase tracking-wide mb-3" style={{ color: 'var(--paper-dim)' }}>
-          Previous entries
-        </h2>
-        {history.length === 0 ? (
-          <p className="text-sm" style={{ color: 'var(--paper-dim)' }}>No previous entries yet.</p>
+        {loading ? (
+          <div className="journal-loading">
+            <span /><span /><span />
+          </div>
+        ) : isTodaySelected ? (
+          <>
+            <div className="journal-prompts">
+              {today.questions.map((question, index) => (
+                <label key={question}>
+                  <span><b>0{index + 1}</b>{question}</span>
+                  <textarea
+                    value={answers[index] || ''}
+                    onChange={(event) => updateAnswer(index, event.target.value)}
+                    onBlur={() => {
+                      if (saveState === 'saving') persistAnswers();
+                    }}
+                    rows={3}
+                    placeholder="Write without editing yourself…"
+                  />
+                </label>
+              ))}
+            </div>
+            <div className={`journal-autosave ${saveState}`} role="status" aria-live="polite">
+              {saveState === 'saving' && <><span /> Saving automatically…</>}
+              {saveState === 'saved' && <><IconCheck size={16} /> Saved automatically</>}
+              {saveState === 'error' && <>Could not save. Keep this page open and retry.</>}
+              {!saveState && <>Changes save automatically</>}
+            </div>
+          </>
+        ) : !selectedEntry ? (
+          <div className="journal-empty">
+            <span>{format(parseISO(selectedDate), 'dd')}</span>
+            <p>No entry was written on this day.</p>
+          </div>
         ) : (
-          <div className="space-y-4">
-            {history.map((h) => (
-              <div key={h.date} className="rounded-md px-4 py-3" style={{ background: 'var(--ink-raised)' }}>
-                <div className="font-mono text-xs mb-2" style={{ color: 'var(--paper-dim)' }}>
-                  {format(parseISO(h.date), 'EEE, MMM d')}
-                </div>
-                {(h.questions || []).map((q, i) => (
-                  h.answers?.[i] ? (
-                    <div key={i} className="mb-2 last:mb-0">
-                      <div className="text-xs mb-0.5" style={{ color: 'var(--paper-dim)' }}>{q}</div>
-                      <div className="text-sm">{h.answers[i]}</div>
-                    </div>
-                  ) : null
-                ))}
-              </div>
+          <div className="journal-readonly">
+            {(selectedEntry.questions || []).map((question, index) => (
+              selectedEntry.answers?.[index] ? (
+                <article key={question}>
+                  <span>0{index + 1}</span>
+                  <div>
+                    <h3>{question}</h3>
+                    <p>{selectedEntry.answers[index]}</p>
+                  </div>
+                </article>
+              ) : null
             ))}
           </div>
         )}

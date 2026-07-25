@@ -20,3 +20,4 @@ export const createTask = (task) => call('createTask', task);
 export const updateTask = (taskId, patch) => call('updateTask', { taskId, patch });
 export const deleteTask = (taskId) => call('deleteTask', { taskId });
 export const getCompletedToday = () => call('getCompletedToday', {});
+export const getCompletedByDueDate = (date) => call('getCompletedByDueDate', { date });

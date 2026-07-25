@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { IconArrowUp, IconSparkles } from '@tabler/icons-react';
+import MarkdownMessage from '../components/MarkdownMessage';
 import { useApp } from '../context/AppContext';
 import { getPersona, getJournalEntry, todayKey } from '../lib/data';
 import { getTasks } from '../lib/todoist';
@@ -29,15 +31,17 @@ export default function Coach() {
       try {
         if (settings.togglWorkspaceId) {
           const entries = await getTodayEntries();
-          const totals = Object.fromEntries(SHELF_AREAS.map((a) => [a.label, 0]));
-          for (const e of entries || []) {
+          const totals = Object.fromEntries(SHELF_AREAS.map((area) => [area.label, 0]));
+          for (const entry of entries || []) {
             const area = Object.entries(settings.togglProjectIds || {}).find(
-              ([, pid]) => pid && String(pid) === String(e.project_id)
+              ([, projectId]) => projectId && String(projectId) === String(entry.project_id)
             )?.[0];
-            const shelfLabel = SHELF_AREAS.find((a) => a.code === area)?.label;
+            const shelfLabel = SHELF_AREAS.find((item) => item.code === area)?.label;
             if (!shelfLabel) continue;
-            const durSec = e.duration > 0 ? e.duration : (Date.now() - new Date(e.start).getTime()) / 1000;
-            totals[shelfLabel] += durSec / 60;
+            const durationSeconds = entry.duration > 0
+              ? entry.duration
+              : (Date.now() - new Date(entry.start).getTime()) / 1000;
+            totals[shelfLabel] += durationSeconds / 60;
           }
           shelfMinutesToday = totals;
         }
@@ -51,11 +55,17 @@ export default function Coach() {
       setMessages([{ role: 'assistant', text: "I've got today's picture. What's on your mind?" }]);
       setReady(true);
     })();
-  }, [uid, settings.togglWorkspaceId]);
+  }, [uid, settings.togglProjectIds, settings.togglWorkspaceId]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
-  }, [messages]);
+  }, [messages, sending]);
+
+  function resizeComposer(event) {
+    const textarea = event.currentTarget;
+    textarea.style.height = 'auto';
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 132)}px`;
+  }
 
   async function send() {
     if (!input.trim() || sending) return;
@@ -65,61 +75,78 @@ export default function Coach() {
     setSending(true);
     try {
       const reply = await askCoach(systemPrompt, next);
-      setMessages((m) => [...m, { role: 'assistant', text: reply }]);
-    } catch {
-      setMessages((m) => [...m, { role: 'assistant', text: 'Coach is offline — check the Gemini key in Netlify env vars.' }]);
+      setMessages((current) => [...current, { role: 'assistant', text: reply }]);
+    } catch (error) {
+      const quotaReached = error.code === 'RESOURCE_EXHAUSTED'
+        || error.message?.toLowerCase().includes('quota');
+      setMessages((current) => [
+        ...current,
+        {
+          role: 'assistant',
+          text: quotaReached
+            ? '**Gemini free quota reached.** Try again after the quota resets.'
+            : `**Coach request failed.** ${error.message || 'Please try again.'}`,
+        },
+      ]);
     } finally {
       setSending(false);
     }
   }
 
   return (
-    <div className="max-w-2xl mx-auto px-4 py-8 flex flex-col h-[calc(100vh-4.5rem)]">
-      <header className="mb-4">
-        <h1 className="font-display text-3xl">Coach</h1>
-        <p className="text-sm mt-1" style={{ color: 'var(--paper-dim)' }}>
-          Knows your persona, today's tasks, and time so far.
-        </p>
+    <div className="coach-page">
+      <header className="coach-header">
+        <p className="coach-kicker"><IconSparkles size={14} /> Personal context</p>
+        <h1>Coach</h1>
+        <p>Knows your persona, today's tasks, and time so far.</p>
       </header>
 
-      <div ref={scrollRef} className="flex-1 overflow-y-auto space-y-3 pb-4">
-        {!ready && <p className="text-sm" style={{ color: 'var(--paper-dim)' }}>Loading context...</p>}
-        {messages.map((m, i) => (
+      <div ref={scrollRef} className="coach-thread">
+        {!ready && <p className="coach-status">Loading context…</p>}
+        {messages.map((message, index) => (
           <div
-            key={i}
-            className="max-w-[85%] rounded-lg px-4 py-2.5 text-sm"
-            style={{
-              marginLeft: m.role === 'user' ? 'auto' : 0,
-              background: m.role === 'user' ? 'var(--shelf-s)' : 'var(--ink-raised)',
-              color: m.role === 'user' ? 'white' : 'var(--paper)',
-            }}
+            key={index}
+            className={`coach-message ${message.role === 'user' ? 'is-user' : 'is-coach'}`}
           >
-            {m.text}
+            {message.role === 'assistant' ? (
+              <div className="coach-markdown">
+                <MarkdownMessage>{message.text}</MarkdownMessage>
+              </div>
+            ) : (
+              <p>{message.text}</p>
+            )}
           </div>
         ))}
-        {sending && <p className="text-sm" style={{ color: 'var(--paper-dim)' }}>Coach is thinking...</p>}
+        {sending && (
+          <div className="coach-thinking" aria-label="Coach is thinking">
+            <span /><span /><span />
+          </div>
+        )}
       </div>
 
       <form
-        onSubmit={(e) => { e.preventDefault(); send(); }}
-        className="flex gap-2 pt-2 border-t"
-        style={{ borderColor: 'var(--ink-line)' }}
+        onSubmit={(event) => { event.preventDefault(); send(); }}
+        className="coach-composer"
       >
-        <input
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder="Talk to your coach..."
-          className="focus-ring flex-1 text-sm rounded-md px-3 py-2.5"
-          style={{ background: 'var(--ink-raised)', border: '1px solid var(--ink-line)' }}
-        />
-        <button
-          type="submit"
-          disabled={sending}
-          className="focus-ring text-sm px-4 py-2.5 rounded-md font-display"
-          style={{ background: 'var(--shelf-s)', color: 'white' }}
-        >
-          Send
-        </button>
+        <div className="coach-composer-inner">
+          <textarea
+            value={input}
+            onChange={(event) => { setInput(event.target.value); resizeComposer(event); }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault();
+                send();
+              }
+            }}
+            placeholder="Message your coach…"
+            rows={1}
+            aria-label="Message your coach"
+          />
+          <button type="submit" disabled={sending || !input.trim()} aria-label="Send message">
+            <IconArrowUp size={21} stroke={2.2} />
+          </button>
+        </div>
+        <p>Enter to send · Shift + Enter for a new line</p>
       </form>
     </div>
   );
