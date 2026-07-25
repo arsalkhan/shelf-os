@@ -18,6 +18,7 @@ const PRIMARY_NAV = [
   { to: '/', label: 'Home', icon: IconHome2, color: 'var(--shelf-h)' },
   { to: '/journal', label: 'Journal', icon: IconNotebook, color: 'var(--shelf-e)' },
   { to: '/coach', label: 'Coach', icon: IconMessageCircle2, color: 'var(--shelf-s)' },
+  { to: '/persona', label: 'Persona', icon: IconUserCircle, color: 'var(--shelf-l)' },
 ];
 
 export default function Sidebar() {
@@ -57,10 +58,6 @@ export default function Sidebar() {
             <NavLink to="/tasks" onClick={() => setMenuOpen(false)} className="app-menu-item focus-ring">
               <IconChecklist size={23} stroke={1.8} />
               <span>Tasks</span>
-            </NavLink>
-            <NavLink to="/persona" onClick={() => setMenuOpen(false)} className="app-menu-item focus-ring">
-              <IconUserCircle size={23} stroke={1.8} />
-              <span>Persona</span>
             </NavLink>
             <button type="button" onClick={openSettings} className="app-menu-item focus-ring">
               <IconSettings size={23} stroke={1.8} />

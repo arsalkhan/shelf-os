@@ -21,9 +21,20 @@ export async function askCoach(systemPrompt, messages) {
 // today's tasks/time, and the most recent journal entry. This is what makes
 // the coach feel like it "knows" you instead of starting from zero each time.
 export function buildSystemPrompt({ persona, todayTasks, shelfMinutesToday, lastJournalEntry }) {
-  const personaText = Object.entries(persona || {})
-    .map(([k, v]) => `- ${k}: ${v}`)
-    .join('\n');
+  const boardColumns = persona?.board?.columns;
+  const personaText = Array.isArray(boardColumns)
+    ? boardColumns
+      .map((column) => {
+        const cards = (column.cards || [])
+          .map((card) => `- ${card.title}${card.content ? `: ${card.content}` : ''}`)
+          .join('\n');
+        return cards ? `### ${column.title}\n${cards}` : '';
+      })
+      .filter(Boolean)
+      .join('\n\n')
+    : Object.entries(persona || {})
+      .map(([k, v]) => `- ${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`)
+      .join('\n');
 
   const tasksText = (todayTasks || [])
     .map((t) => `- [${t.completed ? 'x' : ' '}] ${t.content}${t.priority ? ` (priority ${t.priority})` : ''}`)

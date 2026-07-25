@@ -11,7 +11,7 @@ export async function getPersona(uid) {
 }
 
 export async function savePersona(uid, persona) {
-  await setDoc(doc(db, 'users', uid, 'meta', 'persona'), persona, { merge: true });
+  await setDoc(doc(db, 'users', uid, 'meta', 'persona'), persona);
 }
 
 // ---- Journal (one immutable doc per day, today is writable) ----
