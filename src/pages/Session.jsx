@@ -26,6 +26,7 @@ import { getRangeEntries } from '../lib/toggl';
 import { getEventsForDate, hasAccess } from '../lib/calendar';
 import { askCoach } from '../lib/coach';
 import { recordCoachMemory } from '../lib/coachMemory';
+import { buildCoachPrompt, compactContext } from '../lib/coachPrompt';
 import { getTaskShelfArea } from '../lib/shelf';
 import { SHELF_AREAS } from '../lib/settings';
 
@@ -84,13 +85,6 @@ function isFinishedSession(entry) {
   return answeredEveryQuestion
     && Boolean(String(entry.summary || entry.closing || '').trim())
     && Array.isArray(entry.commitments);
-}
-
-function greeting() {
-  const hour = new Date().getHours();
-  if (hour < 12) return 'Good Morning';
-  if (hour < 18) return 'Good Afternoon';
-  return 'Good Evening';
 }
 
 function entryMinutes(entry) {
@@ -154,13 +148,40 @@ function advanceWithKeyboard(event, action, disabled = false) {
 }
 
 function compactPersona(persona) {
-  return (persona?.board?.columns || []).slice(0, 12).map((column) => ({
+  const prioritySections = new Set(['Mission', 'Vision', 'Values', 'Goals', 'Habits', 'Health', 'Coach Notes', 'Patterns']);
+  return (persona?.board?.columns || [])
+    .filter((column) => prioritySections.has(column.title))
+    .slice(0, 8)
+    .map((column) => ({
     section: column.title,
-    memories: (column.cards || []).slice(0, 6).map((card) => ({
+    memories: (column.cards || []).slice(0, column.title === 'Goals' ? 10 : 4).map((card) => ({
       title: card.title,
-      context: card.content,
+      context: String(card.content || '').slice(0, 280),
     })),
   }));
+}
+
+function sessionEvidenceContext(evidence) {
+  return `### Persona, Mission, Goals, Coach Notes, and Patterns
+${compactContext(evidence.persona || [], 2400)}
+
+### Primary Goal
+${compactContext(evidence.primaryGoal || null, 500)}
+
+### Yesterday's Todoist Commitments
+${compactContext(evidence.yesterdayTasks || [], 1400)}
+
+### Yesterday's Toggl Time Logs
+${compactContext(evidence.yesterdayToggl || [], 1300)}
+
+### Yesterday's Calendar
+${compactContext(evidence.yesterdayCalendar || [], 900)}
+
+### Recent Coaching Sessions
+${compactContext(evidence.previousSessions || [], 1200)}
+
+### Today's Todoist Plan
+${compactContext(evidence.todayTasks || [], 1400)}`;
 }
 
 function togglArea(entry, projectIds) {
@@ -262,16 +283,16 @@ function fallbackPackage({ tasks, entries, goal }) {
 function prepareSession(date, evidence, fallback) {
   if (preparedCache.has(date)) return Promise.resolve(preparedCache.get(date));
   if (preparedRequests.has(date)) return preparedRequests.get(date);
-  const systemPrompt = `You are an experienced executive life coach preparing a private daily session.
-You are calm, objective, concise, and evidence-based. You never cheerlead.
-Use ONLY the supplied evidence. Never invent a count, duration, recurrence, causal claim, health fact, or percentage.
+  const systemPrompt = buildCoachPrompt(
+    `Prepare a private daily coaching session.
+Use only the supplied evidence. Never invent a count, duration, recurrence, causal claim, health fact, or percentage.
 Create exactly three coaching conversations. Each must focus on one concrete discrepancy, allocation, pattern, or goal-alignment question.
 Each observation must cite specific supplied evidence. Questions must require reflection, not yes/no answers.
 Return strict JSON only:
-{"brief":"2 concise sentences","cards":[{"eyebrow":"short evidence label","title":"2-5 words","metric":"short real value","metricLabel":"what the value means","observation":"2 concise evidence-based sentences","question":"one direct question"}]}
-
-EVIDENCE:
-${JSON.stringify(evidence)}`;
+{"brief":"2 concise sentences","cards":[{"eyebrow":"short evidence label","title":"2-5 words","metric":"short real value","metricLabel":"what the value means","observation":"2 concise evidence-based sentences","question":"one direct question"}]}`,
+    sessionEvidenceContext(evidence),
+    8500
+  );
 
   const request = askCoach(systemPrompt, [{
     role: 'user',
@@ -290,18 +311,21 @@ ${JSON.stringify(evidence)}`;
 
 function prepareClosing(date, evidence, mindDump, reflections) {
   if (closingRequests.has(date)) return closingRequests.get(date);
-  const prompt = `You are closing a structured executive coaching session.
-Refer naturally to the user's mind dump now, for the first time. Connect one concrete concern or idea from it to one evidence-based reflection from the session.
+  const prompt = buildCoachPrompt(
+    `Close a structured executive coaching session.
+Refer naturally to the user's mind dump. Connect one concrete concern or idea from it to one evidence-based reflection from the session.
 Do not analyze every item. Do not praise, motivate, or introduce new claims. Write 2 calm sentences, plain text only.
-
-MIND DUMP:
-${mindDump}
-
-SESSION EVIDENCE:
-${JSON.stringify(evidence)}
-
-USER REFLECTIONS:
-${JSON.stringify(reflections)}`;
+Do not use Markdown.`,
+    {
+      mindDump,
+      reflections,
+      primaryGoal: evidence.primaryGoal,
+      yesterdayTasks: evidence.yesterdayTasks,
+      yesterdayToggl: evidence.yesterdayToggl,
+      previousSessions: evidence.previousSessions,
+    },
+    4500
+  );
   const request = askCoach(prompt, [{
     role: 'user',
     text: 'Write the closing observation now.',
@@ -432,14 +456,14 @@ export default function Session() {
               answer: item.answers?.[index] || '',
             })).filter((item) => item.answer),
           }));
-        const yesterdayTaskData = [...uniqueYesterdayTasks.values()].map((task) => ({
+        const yesterdayTaskData = [...uniqueYesterdayTasks.values()].slice(0, 30).map((task) => ({
           content: task.content,
           completed: Boolean(task.completed),
           priority: task.priority,
           shelfArea: getTaskShelfArea(task).label,
           scheduledAt: task.due?.datetime || task.due?.date || null,
         }));
-        const yesterdayEntryData = (yesterdayEntries || []).map((item) => ({
+        const yesterdayEntryData = (yesterdayEntries || []).slice(0, 30).map((item) => ({
           description: item.description || 'Unlabeled time',
           start: item.start,
           minutes: entryMinutes(item),
@@ -452,13 +476,13 @@ export default function Session() {
           primaryGoal: extractGoal(persona),
           yesterdayTasks: yesterdayTaskData,
           yesterdayToggl: yesterdayEntryData,
-          yesterdayCalendar: yesterdayEvents.map((event) => ({
+          yesterdayCalendar: yesterdayEvents.slice(0, 20).map((event) => ({
             title: event.summary || 'Calendar event',
             start: event.start?.dateTime || event.start?.date,
             end: event.end?.dateTime || event.end?.date,
           })),
           previousSessions,
-          todayTasks: dateTasks.map((task) => ({
+          todayTasks: dateTasks.slice(0, 25).map((task) => ({
             content: task.content,
             priority: task.priority,
             shelfArea: getTaskShelfArea(task).label,
@@ -600,11 +624,7 @@ export default function Session() {
 
   return (
     <div className="session-page page-frame">
-      <header className="page-welcome">
-        <p className="eyebrow">Private coaching office</p>
-        <h1>{greeting()},<br /><em>Arsal.</em></h1>
-        <p>Today&apos;s coaching session is prepared.</p>
-      </header>
+      <header className="compact-route-title"><h1>Session</h1></header>
 
       <DateStrip
         selectedDate={selectedDate}

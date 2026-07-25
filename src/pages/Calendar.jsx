@@ -185,11 +185,7 @@ export default function Calendar() {
 
   return (
     <div className="calendar-page page-frame">
-      <header className="compact-page-header">
-        <p className="eyebrow">Commitment, measured honestly</p>
-        <h1>Calendar</h1>
-        <p>Plan on the left. Life as lived on the right.</p>
-      </header>
+      <header className="compact-route-title"><h1>Calendar</h1></header>
 
       <DateStrip
         selectedDate={selectedDate}

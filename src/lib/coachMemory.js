@@ -1,5 +1,6 @@
 import { format, parseISO } from 'date-fns';
 import { askCoach } from './coach';
+import { buildCoachPrompt } from './coachPrompt';
 import { getPersona, savePersona } from './data';
 
 function parseMemoryPackage(text) {
@@ -50,31 +51,24 @@ export async function recordCoachMemory({
     question,
     answer: answers[index] || '',
   })).filter((item) => item.answer);
-  const prompt = `You maintain two private, coach-managed memory sections in a Life Operating System.
+  const prompt = buildCoachPrompt(
+    `Maintain the private, coach-managed Coach Notes and Patterns memories.
 Create one concise Coach Note grounded in today's session.
 Create a Pattern only when the evidence demonstrates the same behavior across at least two separate dates or sessions. Otherwise return null.
 Do not diagnose, praise, moralize, or invent causes. Distinguish observation from inference.
 Return strict JSON only:
-{"note":{"title":"3-7 words","content":"1-2 evidence-based sentences"},"pattern":{"title":"3-7 words","content":"1-2 evidence-based sentences naming the repeated evidence"}|null}
-
-TODAY:
-${date}
-
-SESSION:
-${JSON.stringify(session)}
-
-SUMMARY:
-${summary || '(none)'}
-
-COMMITMENTS:
-${JSON.stringify(commitments)}
-
-RECENT EVIDENCE:
-${JSON.stringify({
-    previousSessions: evidence?.previousSessions || [],
-    yesterdayTasks: evidence?.yesterdayTasks || [],
-    yesterdayToggl: evidence?.yesterdayToggl || [],
-  })}`;
+{"note":{"title":"3-7 words","content":"1-2 evidence-based sentences"},"pattern":{"title":"3-7 words","content":"1-2 evidence-based sentences naming the repeated evidence"}|null}`,
+    {
+      date,
+      session,
+      summary: summary || '(none)',
+      commitments,
+      previousSessions: evidence?.previousSessions || [],
+      yesterdayTasks: evidence?.yesterdayTasks || [],
+      yesterdayToggl: evidence?.yesterdayToggl || [],
+    },
+    5000
+  );
 
   let memory;
   try {

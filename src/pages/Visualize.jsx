@@ -18,6 +18,7 @@ import { getHistory, getRecentJournalEntries } from '../lib/data';
 import { ensurePersonaGoals } from '../lib/personaGoals';
 import { getRangeEntries } from '../lib/toggl';
 import { askCoach } from '../lib/coach';
+import { buildCoachPrompt } from '../lib/coachPrompt';
 import futureHorizon from '../assets/future-horizon.webp';
 
 const projectionCache = new Map();
@@ -228,17 +229,17 @@ function prepareProjection(goals, signals, fallback) {
     })),
     signals,
   };
-  const prompt = `You are the projection engine for a private Life Operating System.
-Visualize ONLY the supplied long-term Goals. Daily tasks are evidence signals, never outcomes or goal cards.
+  const prompt = buildCoachPrompt(
+    `Create an evidence-bound future projection.
+Visualize only the supplied long-term Goals. Daily tasks and time logs are evidence signals, never outcomes or goal cards.
 Every claim must be grounded in supplied evidence. Never invent body metrics, revenue, percentages, dates, recurrence, milestones already completed, or causal claims.
 When evidence is insufficient, use null for progress/date/confidence and state exactly what is missing.
 Journeys may decompose a stated Goal into reasonable future milestones, but must not claim they are complete.
-Coach language is calm, objective, concise, and never motivational.
 Return strict JSON only:
-{"futureYou":{"projectedDate":string|null,"confidence":number|null,"outcomes":[string],"assessment":"short evidence paragraph"},"goals":[{"id":"exact supplied id","progress":number|null,"estimatedCompletion":string|null,"confidence":number|null,"assessment":"evidence-based","currentMetrics":[{"label":"...","value":"..."}],"recommendation":"specific change","journey":["Today","milestone","goal"],"milestones":["..."]}],"coachObservation":"objective cross-SHELF observation"}
-
-EVIDENCE:
-${JSON.stringify(evidence)}`;
+{"futureYou":{"projectedDate":string|null,"confidence":number|null,"outcomes":[string],"assessment":"short evidence paragraph"},"goals":[{"id":"exact supplied id","progress":number|null,"estimatedCompletion":string|null,"confidence":number|null,"assessment":"evidence-based","currentMetrics":[{"label":"...","value":"..."}],"recommendation":"specific change","journey":["Today","milestone","goal"],"milestones":["..."]}],"coachObservation":"objective cross-SHELF observation"}`,
+    evidence,
+    6500
+  );
   const request = askCoach(prompt, [{ role: 'user', text: 'Create the evidence-bound projection. Return JSON only.' }], { maxOutputTokens: 1600 })
     .then((text) => parseProjection(text, goals, fallback))
     .catch(() => fallback)
@@ -348,7 +349,7 @@ export default function Visualize() {
   if (loading) {
     return (
       <div className="visualize-page page-frame">
-        <header className="compact-page-header"><p className="eyebrow">Who you are becoming</p><h1>Visualize</h1><p>Opening a window into your future.</p></header>
+        <header className="compact-route-title"><h1>Visualize</h1></header>
         <VisualizeLoading />
       </div>
     );
@@ -357,7 +358,7 @@ export default function Visualize() {
   if (!goals.length) {
     return (
       <div className="visualize-page page-frame">
-        <header className="compact-page-header"><p className="eyebrow">Who you are becoming</p><h1>Visualize</h1><p>Goals define the destination.</p></header>
+        <header className="compact-route-title"><h1>Visualize</h1></header>
         <section className="future-empty">
           <IconTargetArrow size={28} />
           <h2>No long-term Goals are defined.</h2>
@@ -425,11 +426,7 @@ export default function Visualize() {
 
   return (
     <div className="visualize-page page-frame">
-      <header className="compact-page-header">
-        <p className="eyebrow">Who you are becoming</p>
-        <h1>Visualize</h1>
-        <p>If you continue making decisions like today, who will you become?</p>
-      </header>
+      <header className="compact-route-title"><h1>Visualize</h1></header>
 
       <section className="future-you-hero">
         <img src={futureHorizon} alt="" />

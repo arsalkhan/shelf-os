@@ -1,13 +1,23 @@
 import { getAuthToken } from './firebase';
 import { getTaskShelfArea } from './shelf';
+import { buildCoachPrompt } from './coachPrompt';
 
 const FN = '/.netlify/functions/coach';
 const MAX_HISTORY_MESSAGES = 8;
 const MAX_MESSAGE_CHARS = 2000;
-const MAX_PERSONA_CHARS = 6000;
+const MAX_PERSONA_CHARS = 3500;
 const CORE_PERSONA_COLUMNS = new Set([
+  'Mission',
+  'Vision',
+  'Values',
   'Constants',
   'Goals',
+  'Habits',
+  'Health',
+  'Projects',
+  'People',
+  'Beliefs',
+  'Preferences',
   'Remember',
   'Themes',
   'Systems',
@@ -31,7 +41,7 @@ export async function askCoach(systemPrompt, messages, options = {}) {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}` },
     body: JSON.stringify({
-      systemPrompt: truncate(systemPrompt, 9000),
+      systemPrompt: truncate(systemPrompt, 16000),
       messages: compactMessages,
       maxOutputTokens: options.maxOutputTokens,
     }),
@@ -87,23 +97,23 @@ export function buildSystemPrompt({ persona, todayTasks, shelfMinutesToday, last
     .map(([area, minutes]) => `- ${area}: ${Math.round(minutes)} min`)
     .join('\n');
 
-  return `You are the user's personal accountability coach inside SHELF OS.
-SHELF = Spiritual, Health, Entertainment, Love, Finance.
-Be direct, warm, concise, and specific. Ground advice in supplied data.
-Use clean Markdown: short headings, **bold key points**, and bullets or numbered steps where useful.
-Never return a dense wall of text. Keep normal replies below 250 words.
-Always end with **Next action:** followed by one concrete action.
-
-## Compact persona
+  const context = `### Compact Persona
 ${personaText || '(not filled in yet)'}
 
-## Today's tasks
+### Today's Todoist Tasks
 ${tasksText || '(no tasks synced yet)'}
 
-## Time today
+### Today's SHELF Time Logs
 ${shelfText || '(no time tracked yet)'}
 
-## Latest journal
-${truncate(lastJournalEntry, 1800) || '(no journal entry yet)'}
-`;
+### Latest Coaching Session
+${truncate(lastJournalEntry, 1000) || '(no session recorded yet)'}`;
+
+  return buildCoachPrompt(
+    `Respond to the user's coaching request using only relevant supplied evidence.
+Keep normal replies below 250 words.
+Always end with **Next action:** followed by one concrete action.`,
+    context,
+    7000
+  );
 }
