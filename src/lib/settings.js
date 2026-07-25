@@ -9,8 +9,14 @@ const KEY = 'shelf-os-settings-v1';
 const defaults = {
   todoistToken: '',
   togglApiToken: '',
-  togglWorkspaceId: '',
-  togglProjectIds: { S: '', H: '', E: '', L: '', F: '' }, // one Toggl project per SHELF area
+  togglWorkspaceId: '1734470',
+  togglProjectIds: {
+    S: '197410609',
+    H: '196895297',
+    E: '197394522',
+    L: '202061966',
+    F: '206215746',
+  },
   geminiApiKey: '',
   googleClientId: '', // OAuth client ID for Google Calendar (see SETUP.md)
   googleCalendarId: 'primary',
