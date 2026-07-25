@@ -33,9 +33,15 @@ export default function SettingsModal({ onClose }) {
   }
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center p-4" style={{ background: '#00000099' }}>
+    <div
+      className="settings-backdrop"
+      style={{ background: '#00000099' }}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Settings"
+    >
       <div
-        className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-xl p-6"
+        className="settings-panel"
         style={{ background: 'var(--ink-raised)', border: '1px solid var(--ink-line)' }}
       >
         <div className="flex items-center justify-between mb-4">
@@ -60,7 +66,7 @@ export default function SettingsModal({ onClose }) {
           <label className="text-xs block mb-1" style={{ color: 'var(--paper-dim)' }}>
             One Toggl project ID per SHELF area
           </label>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="settings-project-grid">
             {SHELF_AREAS.map((a) => (
               <div key={a.code} className="flex items-center gap-2">
                 <span className="text-xs w-20 shrink-0" style={{ color: a.color }}>{a.label}</span>

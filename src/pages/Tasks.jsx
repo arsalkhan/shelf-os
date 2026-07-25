@@ -66,7 +66,7 @@ export default function Tasks() {
   }
 
   return (
-    <div className="max-w-2xl mx-auto px-4 py-8 space-y-10">
+    <div className="tasks-page">
       <header>
         <h1 className="font-display text-3xl">Tasks</h1>
         <p className="text-sm mt-1" style={{ color: 'var(--paper-dim)' }}>
@@ -81,7 +81,7 @@ export default function Tasks() {
       )}
 
       <section>
-        <div className="flex gap-2 mb-4">
+        <div className="tasks-add-row">
           <input
             value={newContent}
             onChange={(e) => setNewContent(e.target.value)}
@@ -101,7 +101,7 @@ export default function Tasks() {
 
         <ul className="space-y-2">
           {todoistTasks.map((task) => (
-            <li key={task.id} className="flex items-center gap-3 rounded-md px-4 py-2.5" style={{ background: 'var(--ink-raised)' }}>
+            <li key={task.id} className="tasks-edit-row" style={{ background: 'var(--ink-raised)' }}>
               <button
                 onClick={() => toggleDone(task)}
                 className="focus-ring w-5 h-5 rounded-full border shrink-0"
@@ -131,7 +131,7 @@ export default function Tasks() {
         </div>
         <ul className="space-y-2">
           {localTasks.map((task) => (
-            <li key={task.id} className="flex items-center gap-3 rounded-md px-4 py-2.5" style={{ background: 'var(--ink-raised)' }}>
+            <li key={task.id} className="tasks-edit-row" style={{ background: 'var(--ink-raised)' }}>
               <button
                 onClick={() => updateLocal(task.id, { done: !task.done })}
                 className="focus-ring w-5 h-5 rounded-full border shrink-0"

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { IconX } from '@tabler/icons-react';
 import { useApp } from '../context/AppContext';
 import { SHELF_AREAS } from '../lib/settings';
 import { getCurrentEntry, relabel } from '../lib/toggl';
@@ -72,41 +73,41 @@ export default function TimerBar() {
 
   return (
     <div
-      className="sticky top-0 z-20 border-b"
+      className="timer-bar"
       style={{ borderColor: 'var(--ink-line)', background: 'var(--ink-raised)' }}
     >
-      <div className="max-w-5xl mx-auto pl-4 pr-16 py-2.5 flex items-center gap-3">
+      <div className="timer-bar-inner">
         <span
-          className="w-2.5 h-2.5 rounded-full shrink-0"
+          className="timer-dot"
           style={{ background: barColor, boxShadow: entry ? `0 0 0 3px ${barColor}33` : 'none' }}
           aria-hidden
         />
         {!configured ? (
-          <span className="text-sm" style={{ color: 'var(--paper-dim)' }}>
+          <span className="timer-description" style={{ color: 'var(--paper-dim)' }}>
             Connect Toggl in Settings to start the running timer.
           </span>
         ) : (
           <>
-            <span className="font-mono text-lg tabular-nums" style={{ minWidth: '5.5ch' }}>
+            <span className="timer-clock">
               {formatElapsed(elapsed)}
             </span>
-            <span className="text-sm truncate flex-1" style={{ color: 'var(--paper-dim)' }}>
+            <span className="timer-description" style={{ color: 'var(--paper-dim)' }}>
               {entry ? entry.description || '(unlabeled)' : error || 'Nothing running — label to start'}
             </span>
             {!labelOpen ? (
               <button
-                className="focus-ring text-sm px-3 py-1.5 rounded-md shrink-0"
+                className="timer-label-trigger focus-ring"
                 style={{ background: 'var(--ink-line)', color: 'var(--paper)' }}
                 onClick={() => setLabelOpen(true)}
               >
                 Label time
               </button>
             ) : (
-              <form onSubmit={submitLabel} className="flex items-center gap-2 shrink-0">
+              <form onSubmit={submitLabel} className="timer-label-form">
                 <select
                   value={area}
                   onChange={(e) => setArea(e.target.value)}
-                  className="focus-ring text-sm rounded-md px-2 py-1.5"
+                  className="focus-ring"
                   style={{ background: 'var(--ink)', border: '1px solid var(--ink-line)', color: 'var(--paper)' }}
                 >
                   {SHELF_AREAS.map((a) => (
@@ -118,15 +119,23 @@ export default function TimerBar() {
                   value={label}
                   onChange={(e) => setLabel(e.target.value)}
                   placeholder="what are you doing?"
-                  className="focus-ring text-sm rounded-md px-2 py-1.5 w-40"
+                  className="focus-ring"
                   style={{ background: 'var(--ink)', border: '1px solid var(--ink-line)', color: 'var(--paper)' }}
                 />
                 <button
                   type="submit"
-                  className="focus-ring text-sm px-3 py-1.5 rounded-md"
+                  className="timer-go focus-ring"
                   style={{ background: barColor, color: 'var(--ink)' }}
                 >
                   Go
+                </button>
+                <button
+                  type="button"
+                  className="timer-cancel focus-ring"
+                  onClick={() => setLabelOpen(false)}
+                  aria-label="Cancel labeling"
+                >
+                  <IconX size={18} />
                 </button>
               </form>
             )}
