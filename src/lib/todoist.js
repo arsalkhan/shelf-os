@@ -1,9 +1,13 @@
 // Client wrapper — calls our Netlify Function, which holds the real token.
+import { getAuthToken } from './firebase';
+
 const FN = '/.netlify/functions/todoist';
 
 async function call(action, payload) {
+  const token = await getAuthToken();
   const res = await fetch(FN, {
     method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
     body: JSON.stringify({ action, payload }),
   });
   if (!res.ok) throw new Error(`Todoist ${action} failed: ${res.status}`);

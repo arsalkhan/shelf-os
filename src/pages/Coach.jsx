@@ -23,7 +23,7 @@ export default function Coach() {
         getJournalEntry(uid, todayKey()),
       ]);
       let todayTasks = [];
-      try { todayTasks = await getTasks('today | overdue'); } catch { /* noop */ }
+      try { todayTasks = await getTasks('today'); } catch { /* noop */ }
 
       let shelfMinutesToday = {};
       try {

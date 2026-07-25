@@ -28,7 +28,7 @@ export default function Home() {
 
   async function load() {
     try {
-      const t = await getTasks('today | overdue');
+      const t = await getTasks('today');
       setTasks((t || []).sort((a, b) => (b.priority || 1) - (a.priority || 1)));
     } catch { setError((e) => e || 'Connect Todoist in Netlify env vars to see tasks.'); }
 

@@ -2,8 +2,12 @@
 // Proxies Todoist's API so your token lives only in Netlify's environment
 // variables, never in the browser bundle. Set TODOIST_TOKEN in Netlify's
 // Site settings -> Environment variables.
+import { requireOwner } from './_auth.js';
 
 export async function handler(event) {
+  const authError = await requireOwner(event);
+  if (authError) return authError;
+
   const token = process.env.TODOIST_TOKEN;
   if (!token) {
     return { statusCode: 500, body: JSON.stringify({ error: 'TODOIST_TOKEN not set in Netlify env vars' }) };

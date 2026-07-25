@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { AppProvider, useApp } from './context/AppContext';
 import Sidebar from './components/Sidebar';
 import TimerBar from './components/TimerBar';
+import LoginScreen from './components/LoginScreen';
 import Home from './pages/Home';
 import Journal from './pages/Journal';
 import Coach from './pages/Coach';
@@ -9,7 +10,7 @@ import Persona from './pages/Persona';
 import Tasks from './pages/Tasks';
 
 function Shell() {
-  const { authReady, firebaseConfigured } = useApp();
+  const { uid, authReady, firebaseConfigured } = useApp();
 
   if (!firebaseConfigured) {
     return (
@@ -33,10 +34,12 @@ function Shell() {
     );
   }
 
+  if (!uid) return <LoginScreen />;
+
   return (
-    <div className="flex min-h-screen">
+    <div className="app-shell">
       <Sidebar />
-      <div className="flex-1 flex flex-col pb-16 md:pb-0">
+      <main className="app-content">
         <TimerBar />
         <Routes>
           <Route path="/" element={<Home />} />
@@ -45,7 +48,7 @@ function Shell() {
           <Route path="/persona" element={<Persona />} />
           <Route path="/tasks" element={<Tasks />} />
         </Routes>
-      </div>
+      </main>
     </div>
   );
 }

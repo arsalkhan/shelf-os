@@ -1,10 +1,14 @@
 // Netlify Function: /.netlify/functions/coach
 // Set GEMINI_API_KEY in Netlify's env vars. Uses Gemini's free tier.
 // https://ai.google.dev/gemini-api/docs
+import { requireOwner } from './_auth.js';
 
 const MODEL = 'gemini-2.5-flash';
 
 export async function handler(event) {
+  const authError = await requireOwner(event);
+  if (authError) return authError;
+
   const key = process.env.GEMINI_API_KEY;
   if (!key) {
     return { statusCode: 500, body: JSON.stringify({ error: 'GEMINI_API_KEY not set in Netlify env vars' }) };

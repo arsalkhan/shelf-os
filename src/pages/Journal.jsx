@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { getJournalEntry, saveTodayJournalEntry, getRecentJournalEntries, todayKey } from '../lib/data';
 import { askCoach } from '../lib/coach';
@@ -12,11 +12,12 @@ const FALLBACK_QUESTIONS = [
 
 export default function Journal() {
   const { uid } = useApp();
-  const [today, setToday] = useState(null);
+  const [today, setToday] = useState({ date: todayKey(), questions: FALLBACK_QUESTIONS });
   const [answers, setAnswers] = useState({});
   const [history, setHistory] = useState([]);
   const [loadingQuestions, setLoadingQuestions] = useState(false);
   const [saved, setSaved] = useState(false);
+  const writingRef = useRef(false);
 
   useEffect(() => {
     if (!uid) return;
@@ -33,7 +34,6 @@ export default function Journal() {
         setAnswers(entry.answers || {});
       } else {
         setLoadingQuestions(true);
-        let questions = FALLBACK_QUESTIONS;
         try {
           const recap = past
             .slice(0, 5)
@@ -46,9 +46,10 @@ export default function Journal() {
             [{ role: 'user', text: recap || 'No prior entries yet — ask 3 good opening questions.' }]
           );
           const lines = text.split('\n').map((l) => l.replace(/^[-*\d.]+\s*/, '').trim()).filter(Boolean);
-          if (lines.length >= 3) questions = lines.slice(0, 3);
+          if (lines.length >= 3 && !writingRef.current) {
+            setToday({ date: todayKey(), questions: lines.slice(0, 3) });
+          }
         } catch { /* fall back to static questions */ }
-        setToday({ date: todayKey(), questions });
         setLoadingQuestions(false);
       }
     })();
@@ -59,8 +60,6 @@ export default function Journal() {
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
   }
-
-  if (!today) return <div className="max-w-2xl mx-auto px-4 py-8 text-sm" style={{ color: 'var(--paper-dim)' }}>Loading...</div>;
 
   return (
     <div className="max-w-2xl mx-auto px-4 py-8 space-y-10">
@@ -77,7 +76,10 @@ export default function Journal() {
             <label className="text-sm block mb-2">{q}</label>
             <textarea
               value={answers[i] || ''}
-              onChange={(e) => setAnswers((a) => ({ ...a, [i]: e.target.value }))}
+              onChange={(e) => {
+                writingRef.current = true;
+                setAnswers((a) => ({ ...a, [i]: e.target.value }));
+              }}
               rows={3}
               className="focus-ring w-full text-sm rounded-md px-3 py-2"
               style={{ background: 'var(--ink-raised)', border: '1px solid var(--ink-line)' }}

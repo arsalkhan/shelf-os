@@ -75,7 +75,7 @@ export default function TimerBar() {
       className="sticky top-0 z-20 border-b"
       style={{ borderColor: 'var(--ink-line)', background: 'var(--ink-raised)' }}
     >
-      <div className="max-w-5xl mx-auto px-4 py-2.5 flex items-center gap-3">
+      <div className="max-w-5xl mx-auto pl-4 pr-16 py-2.5 flex items-center gap-3">
         <span
           className="w-2.5 h-2.5 rounded-full shrink-0"
           style={{ background: barColor, boxShadow: entry ? `0 0 0 3px ${barColor}33` : 'none' }}

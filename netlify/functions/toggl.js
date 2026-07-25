@@ -1,7 +1,11 @@
 // Netlify Function: /.netlify/functions/toggl
 // Set TOGGL_API_TOKEN and TOGGL_WORKSPACE_ID in Netlify's env vars.
+import { requireOwner } from './_auth.js';
 
 export async function handler(event) {
+  const authError = await requireOwner(event);
+  if (authError) return authError;
+
   const token = process.env.TOGGL_API_TOKEN;
   const workspaceId = process.env.TOGGL_WORKSPACE_ID;
   if (!token || !workspaceId) {

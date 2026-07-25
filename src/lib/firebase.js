@@ -1,6 +1,13 @@
 import { initializeApp } from 'firebase/app';
 import { getFirestore } from 'firebase/firestore';
-import { getAuth, signInAnonymously, onAuthStateChanged } from 'firebase/auth';
+import {
+  browserLocalPersistence,
+  getAuth,
+  onAuthStateChanged,
+  setPersistence,
+  signInWithEmailAndPassword,
+  signOut,
+} from 'firebase/auth';
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -23,18 +30,23 @@ if (firebaseConfigured) {
 
 export { db, auth };
 
-// Since this app is for a single person, we use anonymous auth just to get a
-// stable uid for Firestore security rules (see FIREBASE_SETUP.md). No login
-// screen, no password to manage.
-export function ensureSignedIn(callback) {
+export function observeAuth(callback) {
   if (!firebaseConfigured) return;
-  onAuthStateChanged(auth, (user) => {
-    if (user) {
-      callback(user.uid);
-    } else {
-      signInAnonymously(auth).catch((err) => {
-        console.error('Firebase anonymous sign-in failed:', err);
-      });
-    }
-  });
+  return onAuthStateChanged(auth, callback);
+}
+
+export async function signIn(email, password) {
+  if (!firebaseConfigured) throw new Error('Firebase is not configured');
+  await setPersistence(auth, browserLocalPersistence);
+  return signInWithEmailAndPassword(auth, email, password);
+}
+
+export async function signOutUser() {
+  if (auth) await signOut(auth);
+}
+
+export async function getAuthToken() {
+  const user = auth?.currentUser;
+  if (!user) throw new Error('Sign in required');
+  return user.getIdToken();
 }

@@ -1,8 +1,12 @@
+import { getAuthToken } from './firebase';
+
 const FN = '/.netlify/functions/coach';
 
 export async function askCoach(systemPrompt, messages) {
+  const token = await getAuthToken();
   const res = await fetch(FN, {
     method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
     body: JSON.stringify({ systemPrompt, messages }),
   });
   if (!res.ok) {
