@@ -11,45 +11,56 @@ export async function handler(event) {
 
   const { action, payload } = JSON.parse(event.body || '{}');
   const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+  const api = 'https://api.todoist.com/api/v1';
 
   try {
     let res, data;
     switch (action) {
       case 'getTasks': {
         const filter = payload?.filter || 'today | overdue';
-        res = await fetch(`https://api.todoist.com/rest/v2/tasks?filter=${encodeURIComponent(filter)}`, { headers });
+        const endpoint = filter === 'all'
+          ? `${api}/tasks?limit=200`
+          : `${api}/tasks/filter?query=${encodeURIComponent(filter)}&limit=200`;
+        res = await fetch(endpoint, { headers });
         data = await res.json();
+        if (res.ok) data = data.results || [];
         break;
       }
       case 'completeTask': {
-        res = await fetch(`https://api.todoist.com/rest/v2/tasks/${payload.taskId}/close`, { method: 'POST', headers });
+        res = await fetch(`${api}/tasks/${payload.taskId}/close`, { method: 'POST', headers });
         data = res.ok ? { ok: true } : await res.json();
         break;
       }
       case 'createTask': {
-        res = await fetch('https://api.todoist.com/rest/v2/tasks', {
+        res = await fetch(`${api}/tasks`, {
           method: 'POST', headers, body: JSON.stringify(payload),
         });
         data = await res.json();
         break;
       }
       case 'updateTask': {
-        res = await fetch(`https://api.todoist.com/rest/v2/tasks/${payload.taskId}`, {
+        res = await fetch(`${api}/tasks/${payload.taskId}`, {
           method: 'POST', headers, body: JSON.stringify(payload.patch),
         });
         data = res.ok ? { ok: true } : await res.json();
         break;
       }
       case 'deleteTask': {
-        res = await fetch(`https://api.todoist.com/rest/v2/tasks/${payload.taskId}`, { method: 'DELETE', headers });
+        res = await fetch(`${api}/tasks/${payload.taskId}`, { method: 'DELETE', headers });
         data = res.ok ? { ok: true } : await res.json();
         break;
       }
       case 'getCompletedToday': {
         const since = new Date();
         since.setHours(0, 0, 0, 0);
-        res = await fetch(`https://api.todoist.com/sync/v9/completed/get_all?since=${since.toISOString()}`, { headers });
+        const until = new Date(since);
+        until.setDate(until.getDate() + 1);
+        res = await fetch(
+          `${api}/tasks/completed/by_completion_date?since=${encodeURIComponent(since.toISOString())}&until=${encodeURIComponent(until.toISOString())}&limit=200`,
+          { headers }
+        );
         data = await res.json();
+        if (res.ok) data = data.results || [];
         break;
       }
       default:
