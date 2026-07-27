@@ -84,6 +84,7 @@ export default function DailyWorkbook({ workbook, locked = false, onChange }) {
               <h3>{plan.task}</h3>
               {[
                 ['why', 'Why does this matter today?'],
+                ['briefPlan', 'Brief execution plan'],
                 ['when', 'When will I do it?'],
                 ['where', 'Where will I work?'],
                 ['interruption', 'What could interrupt me?'],
@@ -92,7 +93,7 @@ export default function DailyWorkbook({ workbook, locked = false, onChange }) {
                 <label key={field}>
                   <span>{label}</span>
                   <textarea
-                    rows={field === 'why' ? 2 : 1}
+                    rows={['why', 'briefPlan'].includes(field) ? 2 : 1}
                     value={plan[field] || ''}
                     readOnly={locked}
                     onChange={(event) => set({

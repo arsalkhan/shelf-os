@@ -30,9 +30,11 @@ import {
   createDailyStrategy,
   createTaskPlan,
   createWorkbook,
+  ensureWorkbookTasks,
   fallbackCoachingQuestion,
   nextCoachingTurn,
 } from '../lib/sessionCoach';
+import { primaryGoalFromPersona } from '../lib/goalPriority';
 
 const STAGES = ['Welcome', 'Mind', 'Review', 'Coaching', 'Reflection', 'Strategy', 'Tasks', 'Workbook'];
 const MIN_DEEP_QUESTIONS = 6;
@@ -116,10 +118,13 @@ export default function Session() {
     existingTasks: existingTasks.map((task) => ({
       id: String(task.id),
       content: task.content,
+      description: task.description || '',
       due: task.due,
       priority: task.priority,
+      projectId: task.project_id || null,
     })),
     persona: compactPersona(persona),
+    primaryGoal: primaryGoalFromPersona(persona),
   }), [date, brief, mindDump, health, turns, reflection, strategy, taskPlan, existingTasks, persona]);
 
   useEffect(() => {
@@ -132,7 +137,7 @@ export default function Session() {
         getWorkbook(uid, date).catch(() => null),
         getHealthDay(uid, date).catch(() => null),
         getPersona(uid).catch(() => ({})),
-        getTasks('today').catch(() => []),
+        getTasks('all').catch(() => []),
       ]);
       if (!active) return;
       setBrief(storedBrief || FALLBACK_BRIEF);
@@ -151,10 +156,34 @@ export default function Session() {
         || FALLBACK_BRIEF.openingQuestions[0]
       );
       if (storedWorkbook) {
-        setWorkbook({
-          ...storedWorkbook,
+        const todayTasks = (tasks || []).filter((task) => (
+          String(task.due?.date || task.due?.datetime || '').startsWith(date)
+        ));
+        const revenueTasks = (tasks || []).filter((task) => (
+          /\b(sale|sales|revenue|lead|prospect|proposal|outreach|client|pipeline|follow.?up|offer|close|closing|business development)\b/i
+            .test(`${task.content || ''} ${task.description || ''}`)
+        )).sort((left, right) => (right.priority || 1) - (left.priority || 1)).slice(0, 4);
+        const workbookTodoistTasks = todayTasks.length ? todayTasks : revenueTasks;
+        const savedTasks = entry?.generatedTasks?.length
+          ? entry.generatedTasks
+          : workbookTodoistTasks.map((task) => ({
+            content: task.content,
+            dueTime: task.due?.datetime?.slice(11, 16) || '',
+            estimatedMinutes: task.duration?.amount || 45,
+            linkedGoal: primaryGoalFromPersona(storedPersona)?.title || '',
+            reason: task.description || '',
+          }));
+        const hydratedWorkbook = {
+          ...ensureWorkbookTasks(storedWorkbook, savedTasks),
           health: { ...EMPTY_HEALTH, ...(storedHealth || {}), ...(storedWorkbook.health || {}) },
-        });
+        };
+        setWorkbook(hydratedWorkbook);
+        if (
+          savedTasks.length
+          && (!(storedWorkbook.successCriteria || []).length || !(storedWorkbook.actionPlans || []).length)
+        ) {
+          saveWorkbook(uid, date, hydratedWorkbook).catch(() => {});
+        }
         setStage('execution');
       } else if (entry?.sessionVersion === 4 && entry?.stage) {
         setStage(entry.stage);
@@ -358,7 +387,8 @@ export default function Session() {
     setError('');
     try {
       const actions = taskPlan.filter((task) => task.content?.trim()).map((task) => ({
-        action: 'create',
+        action: task.action === 'reschedule' && task.taskId ? 'reschedule' : 'create',
+        taskId: task.taskId ? String(task.taskId) : '',
         content: task.content.trim(),
         priority: Number(task.priority) || 1,
         estimatedMinutes: Number(task.estimatedMinutes) || 30,
@@ -428,7 +458,17 @@ export default function Session() {
       <div className="workbook-page page-frame">
         <header className="workbook-route-header">
           <div><span>Execution mode</span><strong>{format(new Date(), 'EEEE, MMMM d')}</strong></div>
-          <p className={`workbook-save-state ${saveState}`}>{saveState === 'saving' ? 'Saving…' : saveState === 'error' ? 'Save failed' : 'Saved to Firestore'}</p>
+          <div className="workbook-header-actions">
+            <button
+              type="button"
+              onClick={() => {
+                setWorkbook(null);
+                if (strategy) setStage('strategy');
+                else void prepareStrategy();
+              }}
+            >Rebuild action plan</button>
+            <p className={`workbook-save-state ${saveState}`}>{saveState === 'saving' ? 'Saving…' : saveState === 'error' ? 'Save failed' : 'Saved to Firestore'}</p>
+          </div>
         </header>
         <DailyWorkbook workbook={workbook} locked={Boolean(workbook.closedAt)} onChange={updateWorkbook} />
       </div>
@@ -547,12 +587,21 @@ export default function Session() {
 
       {stage === 'strategy' && strategy && (
         <section className="strategy-stage">
-          <p className="eyebrow">Today’s strategy</p>
+          <p className="eyebrow">Today’s strategy · Primary goal</p>
           <h1 contentEditable suppressContentEditableWarning onBlur={(event) => setStrategy({
             ...strategy,
             focus: event.currentTarget.textContent,
           })}>{strategy.focus}</h1>
+          <aside className="strategy-importance">
+            <span>Why this is the priority</span>
+            <p>{strategy.whyImportant || strategy.rationale}</p>
+          </aside>
           <p>{strategy.rationale}</p>
+          <ol className="strategy-plan">
+            {(strategy.planSteps || strategy.rules || []).map((step, index) => (
+              <li key={step}><span>0{index + 1}</span><p>{step}</p></li>
+            ))}
+          </ol>
           <div>{(strategy.rules || []).map((rule) => <span key={rule}><IconCheck size={14} />{rule}</span>)}</div>
           <p className="strategy-adjustment">Tap the strategy headline to adjust it before accepting.</p>
           <button type="button" className="gold-button" onClick={prepareTasks}>
@@ -572,6 +621,9 @@ export default function Session() {
               <div className="generated-task-list">
                 {taskPlan.map((task, index) => (
                   <article key={`${task.content}-${index}`}>
+                    <span className={`task-action-badge is-${task.action || (task.taskId ? 'reschedule' : 'create')}`}>
+                      {task.action === 'reschedule' || task.taskId ? 'Reschedule from backlog' : 'Create new'}
+                    </span>
                     <input
                       className="task-title-input"
                       value={task.content}

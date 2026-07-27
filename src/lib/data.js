@@ -5,6 +5,7 @@ import {
   getDocFromCache,
   getDocs,
   limit,
+  onSnapshot,
   orderBy,
   query,
   setDoc,
@@ -180,6 +181,18 @@ export async function importHealthDays(uid, rows) {
 export async function getProgressView(uid) {
   const snap = await getDoc(doc(db, 'users', uid, 'progressViews', 'current'));
   return snap.exists() ? snap.data() : null;
+}
+
+export function observeProgressView(uid, onValue, onError) {
+  return onSnapshot(
+    doc(db, 'users', uid, 'progressViews', 'current'),
+    { includeMetadataChanges: true },
+    (snap) => onValue(snap.exists() ? snap.data() : null, {
+      fromCache: snap.metadata.fromCache,
+      pendingWrites: snap.metadata.hasPendingWrites,
+    }),
+    onError
+  );
 }
 
 export async function getRecentAgentRuns(uid, count = 12) {

@@ -118,33 +118,175 @@ Return:
 }
 
 export function createDailyStrategy(context) {
+  const goalTitle = context.primaryGoal?.title || 'the highest-priority goal';
   const fallback = {
-    focus: 'Protect one meaningful block before checking reactive work.',
-    rationale: 'A protected first block converts intention into observable progress.',
-    rules: ['Start the first priority at its scheduled time.', 'Keep messages closed until the block ends.'],
+    focus: `Move ${goalTitle} forward before reactive work begins.`,
+    whyImportant: `This is the current leverage goal. Building dependable sales and revenue creates the financial and psychological room required to pursue the rest of the goal system with less pressure.`,
+    rationale: 'Revenue grows from repeated pipeline activity, not occasional bursts. Today should therefore protect direct sales execution before administrative work.',
+    planSteps: [
+      'Review the active Todoist sales backlog and select the highest-leverage open commitment.',
+      'Schedule one uninterrupted revenue block before messages and administration.',
+      'Finish the selected outreach or proposal work and record the result.',
+      'Review the pipeline at the end of the block and define the next follow-up.',
+    ],
+    rules: ['Start the first revenue task at its scheduled time.', 'Keep messages closed until the block ends.'],
   };
   return structured(
     `Propose one practical strategy for today, not a generic task list.
-It must connect the conversation to long-term goals and fit the available day.
+The supplied primaryGoal is the user's highest-priority goal and must lead the strategy.
+Explain why progress on it creates leverage and psychological freedom for the other goals.
+Provide a concrete ordered plan for advancing it today while respecting the user's evidence and available backlog.
 Return:
-{"focus":"one sentence","rationale":"2 sentences","rules":["2-4 implementation rules"]}`,
-    context,
-    fallback,
-    700
-  );
-}
-
-export function createTaskPlan(context) {
-  const fallback = { tasks: [] };
-  return structured(
-    `Propose zero to five high-impact Todoist tasks required by today's accepted strategy.
-Do not duplicate supplied existing tasks. Each task needs a realistic duration, priority, SHELF area, goal link, and local due time.
-Return:
-{"tasks":[{"content":"...","priority":1|2|3|4,"estimatedMinutes":number,"shelfArea":"S|H|E|L|F","linkedGoal":"goal title","dueTime":"HH:mm","reason":"..."}]}`,
+{"focus":"one sentence","whyImportant":"2 sentences","rationale":"2 sentences","planSteps":["3-5 ordered steps"],"rules":["2-4 implementation rules"]}`,
     context,
     fallback,
     1000
   );
+}
+
+export function createTaskPlan(context) {
+  const primaryGoal = context.primaryGoal?.title || 'Seven-figure monthly sales and revenue';
+  const focusWords = /\b(sale|sales|revenue|lead|prospect|proposal|outreach|client|pipeline|follow.?up|offer|close|closing|business development)\b/i;
+  const revenueTaskScore = (task) => {
+    const text = `${task.content || ''} ${task.description || ''}`;
+    const directness = /\bproposals?\b/i.test(text) ? 100
+      : /\b(outreach|prospect|lead|follow.?up)\b/i.test(text) ? 80
+        : /\b(sales|revenue|client|pipeline|offer|closing)\b/i.test(text) ? 60
+          : 0;
+    const overdue = task.due && String(task.due.date || task.due.datetime || '') < context.date ? 20 : 0;
+    return directness + overdue + (Number(task.priority) || 1) * 5;
+  };
+  const executionPlanFor = (task) => {
+    const text = `${task.content || ''} ${task.description || ''}`;
+    if (/\bproposals?\b/i.test(text)) {
+      return 'Choose the best-fit prospects first. Tailor each proposal around the prospect’s problem, desired outcome, relevant proof, and one clear next step; send the strongest proposals before improving the rest, then log every follow-up date.';
+    }
+    if (/\b(outreach|prospect|lead|follow.?up|nurture)\b/i.test(text)) {
+      return 'Start with the highest-intent leads, personalize the opening around a real business signal, make one clear offer, and record the response or next follow-up immediately.';
+    }
+    if (/\b(sales system|pipeline)\b/i.test(text)) {
+      return 'Define the next pipeline stage, the entry and exit criteria, and the one reusable template needed today. Test the system on a live prospect before polishing it.';
+    }
+    return `Start at the scheduled time, protect ${task.estimatedMinutes || 45} focused minutes, and finish with a concrete pipeline result and recorded next action.`;
+  };
+  const relevantBacklog = (context.existingTasks || [])
+    .filter((task) => focusWords.test(`${task.content || ''} ${task.description || ''}`))
+    .sort((left, right) => revenueTaskScore(right) - revenueTaskScore(left))
+    .slice(0, 4);
+  const times = ['09:00', '11:00', '14:00', '16:00'];
+  const fallbackTasks = relevantBacklog.map((task, index) => ({
+    action: 'reschedule',
+    taskId: String(task.id),
+    content: task.content,
+    priority: Math.max(2, Number(task.priority) || 1),
+    estimatedMinutes: 45,
+    shelfArea: 'F',
+    linkedGoal: primaryGoal,
+    dueTime: times[index],
+    reason: `This existing backlog commitment directly supports ${primaryGoal}.`,
+    briefPlan: executionPlanFor(task),
+  }));
+  if (!fallbackTasks.length) {
+    fallbackTasks.push({
+      action: 'create',
+      taskId: '',
+      content: 'Complete one focused sales outreach block',
+      priority: 4,
+      estimatedMinutes: 60,
+      shelfArea: 'F',
+      linkedGoal: primaryGoal,
+      dueTime: '09:00',
+      reason: `Direct pipeline activity is the minimum daily evidence required for ${primaryGoal}.`,
+      briefPlan: 'Select ten well-matched prospects, tailor the offer to each prospect’s specific problem, send the strongest proposals first, and schedule every follow-up before ending the block.',
+    });
+  }
+  const fallback = { tasks: fallbackTasks };
+  return structured(
+    `Propose two to five high-impact Todoist tasks required by today's accepted strategy.
+The primaryGoal is the highest-priority goal.
+Read the complete supplied existingTasks backlog, not only today's tasks.
+First reschedule relevant existing backlog tasks into today using their exact task IDs.
+Create a new task only when the backlog has a concrete execution gap. Never duplicate an existing task.
+Every selected task must advance the primary goal and include a realistic duration, priority, SHELF area, goal link, due time, and evidence-based reason.
+Return:
+{"tasks":[{"action":"reschedule|create","taskId":"exact existing id or empty","content":"...","priority":1|2|3|4,"estimatedMinutes":number,"shelfArea":"S|H|E|L|F","linkedGoal":"goal title","dueTime":"HH:mm","reason":"..."}]}`,
+    context,
+    fallback,
+    1400
+  ).then((result) => {
+    const validTasks = Array.isArray(result.tasks)
+      ? result.tasks.filter((task) => task?.content?.trim())
+      : [];
+    const normalizedAiTasks = validTasks.map((task) => ({
+      ...task,
+      action: task.action === 'reschedule' && task.taskId ? 'reschedule' : 'create',
+      taskId: task.taskId ? String(task.taskId) : '',
+      linkedGoal: task.linkedGoal || primaryGoal,
+      shelfArea: task.shelfArea || 'F',
+      estimatedMinutes: Number(task.estimatedMinutes) || 45,
+      priority: Math.max(1, Math.min(4, Number(task.priority) || 2)),
+    }));
+    const forcedBacklog = fallbackTasks.map((backlogTask) => {
+      const aiMatch = normalizedAiTasks.find((task) => (
+        (task.taskId && task.taskId === backlogTask.taskId)
+        || normalizedTitle(task.content) === normalizedTitle(backlogTask.content)
+      ));
+      return {
+        ...backlogTask,
+        ...(aiMatch || {}),
+        action: backlogTask.action,
+        taskId: backlogTask.taskId,
+        content: backlogTask.content,
+        briefPlan: aiMatch?.briefPlan || backlogTask.briefPlan,
+      };
+    });
+    const additions = normalizedAiTasks.filter((task) => (
+      !forcedBacklog.some((backlogTask) => (
+        (task.taskId && task.taskId === backlogTask.taskId)
+        || normalizedTitle(task.content) === normalizedTitle(backlogTask.content)
+      ))
+    ));
+    return {
+      ...result,
+      tasks: [...forcedBacklog, ...additions].slice(0, 5),
+    };
+  });
+}
+
+function normalizedTitle(value) {
+  return String(value || '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+export function ensureWorkbookTasks(workbook, tasks = []) {
+  const taskCriteria = tasks
+    .filter((task) => task.content?.trim())
+    .map((task) => ({ label: task.content.trim(), complete: false }));
+  const extraCriteria = (workbook.successCriteria || []).filter((criterion) => (
+    !taskCriteria.some((item) => normalizedTitle(item.label) === normalizedTitle(criterion.label))
+  ));
+  const actionPlans = tasks
+    .filter((task) => task.content?.trim())
+    .map((task) => {
+      const generated = (workbook.actionPlans || []).find(
+        (plan) => normalizedTitle(plan.task) === normalizedTitle(task.content)
+      ) || {};
+      return {
+        task: task.content.trim(),
+        why: generated.why || task.reason || `This commitment advances ${task.linkedGoal || 'today’s primary goal'}.`,
+        briefPlan: generated.briefPlan
+          || task.briefPlan
+          || `Start at ${task.dueTime || 'the scheduled time'}, work for ${task.estimatedMinutes || 45} focused minutes, and record the concrete result before moving on.`,
+        when: generated.when || task.dueTime || '',
+        where: generated.where || '',
+        interruption: generated.interruption || '',
+        response: generated.response || '',
+      };
+    });
+  return {
+    ...workbook,
+    successCriteria: [...taskCriteria, ...extraCriteria],
+    actionPlans,
+  };
 }
 
 export function createWorkbook(context) {
@@ -155,6 +297,7 @@ export function createWorkbook(context) {
     actionPlans: (context.tasks || []).map((task) => ({
       task: task.content,
       why: task.reason || '',
+      briefPlan: `Start at ${task.dueTime || 'the scheduled time'}, protect ${task.estimatedMinutes || 45} focused minutes, and record the result.`,
       when: task.dueTime || '',
       where: '',
       interruption: '',
@@ -187,9 +330,9 @@ export function createWorkbook(context) {
     `Generate a personalized Daily Coaching Workbook.
 It must contain: focus, why today matters, definition of success, implementation plan per major task, personalized habit checklist, one behavioral experiment, morning/afternoon/evening checkpoints, three tailored evening questions, and a note for tomorrow.
 Return:
-{"focus":"...","whyTodayMatters":"...","successCriteria":[{"label":"...","complete":false}],"actionPlans":[{"task":"...","why":"...","when":"...","where":"","interruption":"","response":""}],"habits":[{"label":"...","complete":false}],"experiment":{"instruction":"...","observe":["..."],"notes":""},"checkpoints":{"morning":{"prompt":"...","answer":""},"afternoon":{"prompt":"...","answer":""},"evening":{"prompt":"...","answer":""}},"eveningQuestions":[{"question":"...","answer":""}],"tomorrowNote":"..."}`,
+{"focus":"...","whyTodayMatters":"...","successCriteria":[{"label":"...","complete":false}],"actionPlans":[{"task":"exact Todoist task","why":"...","briefPlan":"2-3 sentence execution plan","when":"...","where":"","interruption":"","response":""}],"habits":[{"label":"...","complete":false}],"experiment":{"instruction":"...","observe":["..."],"notes":""},"checkpoints":{"morning":{"prompt":"...","answer":""},"afternoon":{"prompt":"...","answer":""},"evening":{"prompt":"...","answer":""}},"eveningQuestions":[{"question":"...","answer":""}],"tomorrowNote":"..."}`,
     context,
     fallback,
     1600
-  );
+  ).then((result) => ensureWorkbookTasks({ ...fallback, ...result }, context.tasks || []));
 }

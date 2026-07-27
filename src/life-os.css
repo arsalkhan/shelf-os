@@ -1129,12 +1129,21 @@ button { -webkit-tap-highlight-color: transparent; }
 .strategy-stage > h1 { outline: none; }
 .strategy-stage > h1:focus { box-shadow: inset 0 -1px var(--gold); }
 .strategy-stage > p:not(.eyebrow, .strategy-adjustment) { max-width: 58ch; margin: 20px 0; color: #a09b91; font-size: 11px; line-height: 1.65; }
+.strategy-importance { margin: 22px 0; padding: 17px; border-left: 2px solid var(--gold); border-radius: 0 13px 13px 0; background: rgb(200 169 104 / 5%); }
+.strategy-importance span { color: var(--gold); font-family: var(--font-mono); font-size: 7px; letter-spacing: .09em; text-transform: uppercase; }
+.strategy-importance p { max-width: 58ch; margin-top: 8px; color: #b8b2a8; font-size: 12px; line-height: 1.65; }
+.strategy-plan { display: grid; gap: 7px; margin: 22px 0; counter-reset: strategy; }
+.strategy-plan li { display: grid; grid-template-columns: 28px 1fr; gap: 10px; align-items: start; padding: 13px; border: 1px solid #292821; border-radius: 12px; background: #0d0d0b; }
+.strategy-plan li > span { color: var(--gold); font-family: var(--font-mono); font-size: 7px; }
+.strategy-plan li p { color: #aaa59b; font-size: 10px; line-height: 1.55; }
 .strategy-stage > div { display: grid; gap: 8px; margin-bottom: 22px; }
 .strategy-stage > div span { display: flex; align-items: center; gap: 9px; padding: 12px; border: 1px solid #292821; border-radius: 12px; color: #aaa59b; font-size: 9px; }
 .strategy-stage > div svg { color: var(--gold); }
 .strategy-adjustment { margin-bottom: 18px; color: #55524c; font-family: var(--font-mono); font-size: 6px; text-transform: uppercase; }
 .generated-task-list { display: grid; gap: 10px; margin: 28px 0; }
 .generated-task-list article { padding: 17px; border: 1px solid #2b2a24; border-radius: 17px; background: #0b0b0a; }
+.task-action-badge { display: block; width: fit-content; margin-bottom: 9px; padding: 5px 7px; border: 1px solid rgb(200 169 104 / 18%); border-radius: 99px; color: var(--gold); font-family: var(--font-mono); font-size: 5.5px; letter-spacing: .07em; text-transform: uppercase; }
+.task-action-badge.is-reschedule { border-color: rgb(100 147 165 / 25%); color: #82aebf; }
 .task-title-input { width: 100%; border: 0; background: transparent; color: #d0cbc1; font-family: var(--font-display); font-size: 20px; outline: none; }
 .generated-task-list article > div { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; margin: 14px 0 10px; }
 .generated-task-list label { display: grid; gap: 4px; color: #625f58; font-family: var(--font-mono); font-size: 6px; text-transform: uppercase; }
@@ -1147,6 +1156,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .workbook-route-header > div { display: grid; }
 .workbook-route-header span, .workbook-route-header p { color: #67635b; font-family: var(--font-mono); font-size: 6px; text-transform: uppercase; }
 .workbook-route-header strong { color: #bdb8ae; font-family: var(--display); font-size: 14px; font-weight: 500; }
+.workbook-header-actions { display: flex !important; align-items: center; gap: 10px; }
+.workbook-header-actions button { padding: 7px 9px; border: 1px solid #302f29; border-radius: 8px; color: var(--gold); font-size: 7px; }
 .workbook-save-state.saved { color: var(--gold); }
 .daily-workbook { display: grid; gap: 12px; padding-bottom: 100px; }
 .daily-workbook > section, .daily-workbook > footer, .workbook-cover { padding: clamp(21px, 4vw, 36px); border: 1px solid #2b2a25; border-radius: 24px; background: #11110f; }
@@ -1188,6 +1199,9 @@ button { -webkit-tap-highlight-color: transparent; }
 .workbook-experiment > strong { display: block; max-width: 36ch; color: #d1cbc0; font-family: var(--font-display); font-size: 24px; font-weight: 400; line-height: 1.35; }
 .workbook-experiment ul { display: grid; gap: 5px; margin: 17px 0; color: #88847a; font-size: 8px; list-style: disc inside; }
 .workbook-experiment textarea { padding: 13px; border: 1px solid #302e27; border-radius: 12px; background: #0c0c0b; }
+.workbook-evening label { gap: 10px; padding: 18px 0; }
+.workbook-evening label span { color: #b3aea4; font-family: var(--font-display); font-size: clamp(16px, 2.5vw, 21px); line-height: 1.35; }
+.workbook-evening textarea { min-height: 92px; padding: 12px; border: 1px solid #292821; border-radius: 11px; background: #0c0c0b; font-size: 14px; line-height: 1.6; }
 .workbook-checkpoints { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .workbook-checkpoints label { display: grid; align-content: start; gap: 7px; min-height: 190px; padding: 14px; border: 1px solid #292821; border-radius: 14px; }
 .workbook-checkpoints label > span { color: var(--gold); font-family: var(--font-mono); font-size: 6px; text-transform: uppercase; }
@@ -1224,6 +1238,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .timeline-goal-bar > span { font-family: var(--font-display); font-size: 13px; font-weight: 600; }
 .timeline-goal-bar > small { color: color-mix(in srgb, var(--goal-color) 65%, #888); font-size: 6px; }
 .timeline-goal-bar.is-building { border-style: dashed; opacity: .78; }
+.timeline-goal-bar.is-primary { z-index: 3; border-color: color-mix(in srgb, var(--goal-color) 62%, var(--gold)); background: #292820; box-shadow: 0 9px 24px rgb(0 0 0 / 30%), 0 0 0 2px rgb(200 169 104 / 7%); }
+.timeline-goal-bar.is-primary > span { color: var(--gold-bright); }
 .timeline-goal-bar:hover { border-color: var(--goal-color); transform: translateY(-1px); }
 .timeline-empty { align-self: center; justify-self: center; color: #625f58; font-size: 9px; }
 .progress-evidence-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; margin-top: 11px; }

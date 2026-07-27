@@ -21,16 +21,17 @@ import {
 } from 'date-fns';
 import { useApp } from '../context/AppContext';
 import {
-  getProgressView,
+  getPersona,
   getRecentActions,
   getRecentAgentRuns,
   getRecentReviews,
   getRecentWorkbooks,
+  observeProgressView,
   todayKey,
 } from '../lib/data';
-import { ensurePersonaGoals } from '../lib/personaGoals';
 import { undoAgentAction } from '../lib/agents';
 import DailyWorkbook from '../components/DailyWorkbook';
+import { sortGoalsByFocus } from '../lib/goalPriority';
 
 const WINDOWS = [
   { id: 'month', label: 'Month' },
@@ -47,6 +48,8 @@ const AREA_COLORS = {
   RELATIONSHIP: 'var(--shelf-l)',
   FINANCIAL: 'var(--shelf-f)',
 };
+
+const progressMemory = new Map();
 
 function rangeFor(windowId, anchor) {
   if (windowId === 'month') return { start: subDays(anchor, 7), end: addDays(anchor, 24) };
@@ -129,7 +132,9 @@ export default function Progress() {
   const { uid } = useApp();
   const [windowId, setWindowId] = useState('year');
   const [anchor, setAnchor] = useState(new Date());
-  const [record, setRecord] = useState(null);
+  const [record, setRecord] = useState(() => (
+    progressMemory.get(uid) || { goals: [], generatedAt: null, observedThrough: null }
+  ));
   const [runs, setRuns] = useState([]);
   const [actions, setActions] = useState([]);
   const [reviews, setReviews] = useState([]);
@@ -137,44 +142,57 @@ export default function Progress() {
   const [selectedId, setSelectedId] = useState('');
   const [selectedWorkbook, setSelectedWorkbook] = useState(null);
   const [actionError, setActionError] = useState('');
-  const [loading, setLoading] = useState(true);
   const range = useMemo(() => rangeFor(windowId, anchor), [windowId, anchor]);
   const ticks = useMemo(() => ticksFor(windowId, range), [windowId, range]);
-  const goals = record?.goals || [];
+  const goals = useMemo(() => sortGoalsByFocus(record?.goals || []), [record?.goals]);
   const selected = goals.find((goal) => goal.id === selectedId) || null;
 
   useEffect(() => {
     if (!uid) return;
     let active = true;
-    (async () => {
-      const [progress, recentRuns, recentActions, recentReviews, recentWorkbooks] = await Promise.all([
-        getProgressView(uid).catch(() => null),
+    let personaFallbackRequested = false;
+
+    const stopProgress = observeProgressView(uid, (progress) => {
+      if (!active) return;
+      if (progress) {
+        progressMemory.set(uid, progress);
+        setRecord(progress);
+        return;
+      }
+      if (personaFallbackRequested) return;
+      personaFallbackRequested = true;
+      getPersona(uid).then((persona) => {
+        if (!active) return;
+        const fallback = {
+          goals: goalsFromPersona(persona),
+          generatedAt: null,
+          observedThrough: null,
+        };
+        progressMemory.set(uid, fallback);
+        setRecord(fallback);
+      }).catch(() => {});
+    }, () => {});
+
+    Promise.all([
         getRecentAgentRuns(uid).catch(() => []),
         getRecentActions(uid).catch(() => []),
         getRecentReviews(uid).catch(() => []),
         getRecentWorkbooks(uid).catch(() => []),
-      ]);
-      let next = progress;
-      if (!next) {
-        const persona = await ensurePersonaGoals(uid);
-        next = { goals: goalsFromPersona(persona), generatedAt: null, observedThrough: null };
-      }
+    ]).then(([recentRuns, recentActions, recentReviews, recentWorkbooks]) => {
       if (!active) return;
-      setRecord(next);
       setRuns(recentRuns);
       setActions(recentActions);
       setReviews(recentReviews);
       setWorkbooks(recentWorkbooks.filter((item) => (
         Boolean(item.closedAt) || item.date < todayKey()
       )));
-      setLoading(false);
-    })();
-    return () => { active = false; };
-  }, [uid]);
+    });
 
-  if (loading) {
-    return <div className="experience-loading"><span /><p>Materializing your trajectory…</p></div>;
-  }
+    return () => {
+      active = false;
+      stopProgress();
+    };
+  }, [uid]);
 
   async function undo(actionId) {
     setActionError('');
@@ -241,7 +259,7 @@ export default function Progress() {
               return (
                 <button
                   type="button"
-                  className={`timeline-goal-bar ${finishValue ? '' : 'is-building'}`}
+                  className={`timeline-goal-bar ${finishValue ? '' : 'is-building'} ${goal.isPrimary ? 'is-primary' : ''}`}
                   style={{
                     left: `${left}%`,
                     width: `${width}%`,
@@ -253,7 +271,7 @@ export default function Progress() {
                 >
                   <i />
                   <span>{goal.title}</span>
-                  <small>{finishValue ? dateLabel(finishValue) : 'Building forecast'}</small>
+                  <small>{goal.isPrimary ? 'Primary focus · ' : ''}{finishValue ? dateLabel(finishValue) : 'Building forecast'}</small>
                 </button>
               );
             })}

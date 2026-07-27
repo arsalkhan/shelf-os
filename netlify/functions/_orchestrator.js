@@ -2,6 +2,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from './_firebaseAdmin.js';
 import { compact, envelope, karachiDate, parseJson, shiftDate, stableId } from './_agentUtils.js';
 import { calendarEvidence, todoistEvidence, togglEvidence } from './_serverConnectors.js';
+import { sortGoalsByFocus } from '../../src/lib/goalPriority.js';
 
 const MODELS = ['gemini-3.5-flash', 'gemini-2.5-flash'];
 
@@ -17,7 +18,7 @@ function inferredTarget(text, startDate) {
 function personaGoals(persona, observedDate, existing = new Map()) {
   const goalColumn = (persona?.board?.columns || [])
     .find((column) => /^goals?$/i.test(column.title || ''));
-  return (goalColumn?.cards || []).map((card) => {
+  return sortGoalsByFocus((goalColumn?.cards || []).map((card) => {
     const id = card.id || stableId('goal', card.title);
     const stored = existing.get(id) || {};
     const startedAt = card.startedAt || stored.startedAt || observedDate;
@@ -33,7 +34,7 @@ function personaGoals(persona, observedDate, existing = new Map()) {
     unit: card.unit || stored.unit || '',
     milestones: Array.isArray(card.milestones) ? card.milestones : stored.milestones || [],
   };
-  });
+  }));
 }
 
 function taskSummary(tasks) {
@@ -143,7 +144,7 @@ ${compact({ evidence, outputs }, 15000)}`;
       const text = data?.candidates?.[0]?.content?.parts?.map((part) => part.text).join('');
       return parseJson(text, fallback);
     }
-    if (![404, 429].includes(response.status)) break;
+    if (![400, 404, 429, 500, 502, 503, 504].includes(response.status)) break;
   }
   return fallback;
 }
