@@ -36,7 +36,6 @@ export async function handler(event) {
       generationConfig: {
         maxOutputTokens: Math.max(100, Math.min(Number(maxOutputTokens) || 500, 1600)),
         temperature: 0.6,
-        thinkingConfig: { thinkingBudget: 0 },
       },
     });
 

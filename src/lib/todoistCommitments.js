@@ -61,6 +61,9 @@ export async function applyCoachTodoistActions(actions = []) {
       if (!project) {
         throw new Error(`Create a Todoist project named “${PROJECT_LABELS[areaCode]}” before syncing this commitment.`);
       }
+      if (project.is_shared || project.is_collaborative) {
+        throw new Error(`SHELF will not create autonomous tasks in the shared Todoist project “${project.name}”.`);
+      }
       const created = await createTask({
         content: action.content,
         project_id: project.id,
@@ -91,6 +94,12 @@ export async function applyCoachTodoistActions(actions = []) {
       const existingTask = knownTasks.find((task) => String(task.id) === String(action.taskId));
       if (!existingTask) {
         throw new Error('The Todoist task selected for rescheduling is no longer active.');
+      }
+      const existingProject = projectList.find(
+        (project) => String(project.id) === String(existingTask.project_id)
+      );
+      if (existingProject?.is_shared || existingProject?.is_collaborative) {
+        throw new Error(`SHELF will not reschedule tasks in the shared Todoist project “${existingProject.name}”.`);
       }
       await updateTask(action.taskId, {
         ...duePatch(action),

@@ -10,6 +10,20 @@ async function jsonFetch(url, options = {}) {
   return data;
 }
 
+async function todoistPages(endpoint, headers, resultKey = 'results') {
+  const items = [];
+  let cursor = null;
+  do {
+    const url = new URL(endpoint);
+    url.searchParams.set('limit', '200');
+    if (cursor) url.searchParams.set('cursor', cursor);
+    const data = await jsonFetch(url, { headers });
+    items.push(...(data[resultKey] || []));
+    cursor = data.next_cursor || null;
+  } while (cursor);
+  return items;
+}
+
 export async function todoistEvidence(dateKey) {
   const token = process.env.TODOIST_TOKEN;
   if (!token) throw new Error('TODOIST_TOKEN is not configured');
@@ -17,19 +31,36 @@ export async function todoistEvidence(dateKey) {
   const until = new Date(`${dateKey}T00:00:00Z`);
   until.setUTCDate(until.getUTCDate() + 1);
   const [active, completed] = await Promise.all([
-    jsonFetch(
-      `https://api.todoist.com/api/v1/tasks/filter?query=${encodeURIComponent(dateKey)}&limit=200`,
-      { headers }
-    ).then((data) => data.results || []),
-    jsonFetch(
-      `https://api.todoist.com/api/v1/tasks/completed/by_due_date?since=${encodeURIComponent(`${dateKey}T00:00:00Z`)}&until=${encodeURIComponent(until.toISOString())}&limit=200`,
-      { headers }
-    ).then((data) => data.items || []),
+    todoistPages(
+      `https://api.todoist.com/api/v1/tasks/filter?query=${encodeURIComponent(dateKey)}`,
+      headers
+    ),
+    todoistPages(
+      `https://api.todoist.com/api/v1/tasks/completed/by_due_date?since=${encodeURIComponent(`${dateKey}T00:00:00Z`)}&until=${encodeURIComponent(until.toISOString())}`,
+      headers,
+      'items'
+    ),
   ]);
   const tasks = new Map();
   active.forEach((task) => tasks.set(String(task.id), { ...task, completed: false }));
   completed.forEach((task) => tasks.set(String(task.id), { ...task, completed: true }));
   return [...tasks.values()];
+}
+
+export async function todoistBacklogEvidence(observedDate) {
+  const token = process.env.TODOIST_TOKEN;
+  if (!token) throw new Error('TODOIST_TOKEN is not configured');
+  const tasks = await todoistPages(
+    'https://api.todoist.com/api/v1/tasks',
+    { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+  );
+  return tasks.map((task) => ({
+    ...task,
+    completed: false,
+    evidenceState: task.due?.date && task.due.date.slice(0, 10) < observedDate
+      ? 'overdue'
+      : 'active',
+  }));
 }
 
 export async function togglEvidence(dateKey) {

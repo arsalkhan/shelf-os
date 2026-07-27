@@ -146,6 +146,10 @@ export default function Progress() {
   const ticks = useMemo(() => ticksFor(windowId, range), [windowId, range]);
   const goals = useMemo(() => sortGoalsByFocus(record?.goals || []), [record?.goals]);
   const selected = goals.find((goal) => goal.id === selectedId) || null;
+  const weeklyReview = reviews.find((review) => review.type === 'weekly');
+  const monthlyReview = reviews.find((review) => review.type === 'monthly');
+  const shelfMinutes = record?.shelfBalance?.byArea || {};
+  const maxShelfMinutes = Math.max(1, ...Object.values(shelfMinutes).map(Number));
 
   useEffect(() => {
     if (!uid) return;
@@ -298,6 +302,43 @@ export default function Progress() {
           <span><IconClock size={17} /> Action ledger</span>
           <strong>{actions.length} recorded actions</strong>
           <p>Autonomous changes retain their reason, evidence, status, and compensating undo record.</p>
+        </article>
+      </section>
+
+      <section className="progress-signal-grid">
+        <article>
+          <span>Habit adherence</span>
+          <strong>{Number.isFinite(record?.habits?.adherence)
+            ? `${Math.round(record.habits.adherence * 100)}%`
+            : 'Building evidence'}</strong>
+          <p>{record?.habits?.completions || 0} of {record?.habits?.opportunities || 0} recorded opportunities completed.</p>
+        </article>
+        <article>
+          <span>Detected patterns</span>
+          <strong>{record?.patterns?.length || 0} validated</strong>
+          <p>{record?.patterns?.[0]?.observation || 'A pattern needs three observations spanning at least seven days.'}</p>
+        </article>
+        <article>
+          <span>Weekly review</span>
+          <strong>{weeklyReview?.title || 'Building review history'}</strong>
+          <p>{weeklyReview?.findings?.[0] || 'Prepared automatically at the Sunday-to-Monday close.'}</p>
+        </article>
+        <article>
+          <span>Monthly review</span>
+          <strong>{monthlyReview?.title || 'Building review history'}</strong>
+          <p>{monthlyReview?.findings?.[0] || 'Prepared automatically at the final-day close.'}</p>
+        </article>
+        <article className="progress-balance-card">
+          <span>Cross-SHELF balance</span>
+          <div>
+            {Object.entries({ S: 'Spiritual', H: 'Health', E: 'Personal', L: 'Love', F: 'Financial' }).map(([area, label]) => (
+              <div key={area}>
+                <i>{area}</i>
+                <span><b style={{ width: `${(Number(shelfMinutes[area]) || 0) / maxShelfMinutes * 100}%` }} /></span>
+                <small>{label} · {Number(shelfMinutes[area]) || 0}m</small>
+              </div>
+            ))}
+          </div>
         </article>
       </section>
 

@@ -1247,6 +1247,18 @@ button { -webkit-tap-highlight-color: transparent; }
 .progress-evidence-grid article > span { display: flex; align-items: center; gap: 7px; color: var(--gold); font-family: var(--font-mono); font-size: 6px; text-transform: uppercase; }
 .progress-evidence-grid strong { display: block; margin: 17px 0 6px; color: #c9c4ba; font-family: var(--font-display); font-size: 18px; font-weight: 500; }
 .progress-evidence-grid p { color: #6f6b63; font-size: 8px; line-height: 1.55; }
+.progress-signal-grid { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 8px; margin-top: 9px; }
+.progress-signal-grid > article { min-height: 126px; padding: 15px; border: 1px solid #292821; border-radius: 15px; background: #0d0d0c; }
+.progress-signal-grid > article > span { color: #777167; font-family: var(--font-mono); font-size: 6px; letter-spacing: .08em; text-transform: uppercase; }
+.progress-signal-grid > article > strong { display: block; margin: 13px 0 6px; color: #c7c1b6; font-family: var(--font-display); font-size: 15px; font-weight: 500; }
+.progress-signal-grid > article > p { color: #69655e; font-size: 8px; line-height: 1.5; }
+.progress-signal-grid > .progress-balance-card { grid-column: 1 / -1; min-height: 0; }
+.progress-balance-card > div { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 10px; margin-top: 13px; }
+.progress-balance-card > div > div { display: grid; grid-template-columns: 14px 1fr; align-items: center; gap: 6px; }
+.progress-balance-card i { color: var(--gold); font-family: var(--font-mono); font-size: 7px; font-style: normal; }
+.progress-balance-card div span { overflow: hidden; height: 4px; border-radius: 5px; background: #25241f; }
+.progress-balance-card div b { display: block; height: 100%; min-width: 2px; border-radius: inherit; background: var(--gold); }
+.progress-balance-card small { grid-column: 1 / -1; color: #5f5b54; font-size: 6px; }
 .agent-run-pills { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 12px; }
 .agent-run-pills i { padding: 4px 6px; border-radius: 99px; background: #23221e; color: #77736b; font-family: var(--font-mono); font-size: 5px; font-style: normal; text-transform: uppercase; }
 .progress-action-ledger { margin-top: 11px; padding: 18px; border: 1px solid #292821; border-radius: 18px; background: #11110f; }
@@ -1311,6 +1323,9 @@ button { -webkit-tap-highlight-color: transparent; }
   .timeline-window-tabs { overflow-x: auto; }
   .timeline-navigation { justify-content: flex-end; }
   .progress-evidence-grid { grid-template-columns: 1fr; }
+  .progress-signal-grid { grid-template-columns: 1fr; }
+  .progress-signal-grid > .progress-balance-card { grid-column: auto; }
+  .progress-balance-card > div { grid-template-columns: 1fr; }
   .progress-action-ledger article { grid-template-columns: 1fr auto; }
   .progress-action-ledger article small { grid-column: 1 / -1; grid-row: 2; }
   .goal-position-grid { grid-template-columns: 1fr; }

@@ -68,11 +68,21 @@ export async function handler(event) {
       case 'getTasks': {
         const filter = payload?.filter || 'today | overdue';
         const endpoint = filter === 'all'
-          ? `${api}/tasks?limit=200`
-          : `${api}/tasks/filter?query=${encodeURIComponent(filter)}&limit=200`;
-        res = await fetch(endpoint, { headers });
-        data = await res.json();
-        if (res.ok) data = data.results || [];
+          ? `${api}/tasks`
+          : `${api}/tasks/filter?query=${encodeURIComponent(filter)}`;
+        const tasks = [];
+        let cursor = null;
+        do {
+          const url = new URL(endpoint);
+          url.searchParams.set('limit', '200');
+          if (cursor) url.searchParams.set('cursor', cursor);
+          res = await fetch(url, { headers });
+          data = await res.json();
+          if (!res.ok) break;
+          tasks.push(...(data.results || []));
+          cursor = data.next_cursor || null;
+        } while (cursor);
+        if (res.ok) data = tasks;
         break;
       }
       case 'completeTask': {

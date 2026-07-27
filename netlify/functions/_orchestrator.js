@@ -1,10 +1,28 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from './_firebaseAdmin.js';
 import { compact, envelope, karachiDate, parseJson, shiftDate, stableId } from './_agentUtils.js';
-import { calendarEvidence, todoistEvidence, togglEvidence } from './_serverConnectors.js';
+import {
+  calendarEvidence,
+  todoistBacklogEvidence,
+  todoistEvidence,
+  togglEvidence,
+} from './_serverConnectors.js';
 import { sortGoalsByFocus } from '../../src/lib/goalPriority.js';
 
 const MODELS = ['gemini-3.5-flash', 'gemini-2.5-flash'];
+
+export const AGENT_REGISTRY = [
+  { id: 'goal', cadence: 'daily', role: 'Measures goal position, velocity, confidence, and finish eligibility.' },
+  { id: 'habit', cadence: 'daily', role: 'Measures habit opportunities, completion, streak evidence, and goal contribution.' },
+  { id: 'pattern', cadence: 'evidence-gated', role: 'Records recurring observations only after three observations across seven days.' },
+  { id: 'memory', cadence: 'daily', role: 'Stores deduplicated durable lessons, preferences, and constraints with provenance.' },
+  { id: 'prediction', cadence: 'daily', role: 'Calculates evidence-bound current-pace forecasts and risks.' },
+  { id: 'future-projection', cadence: 'forecast-gated', role: 'Translates measurable forecasts into scenarios and course corrections.' },
+  { id: 'weekly-review', cadence: 'weekly', role: 'Closes and compares the completed week.' },
+  { id: 'monthly-review', cadence: 'monthly', role: 'Closes the month and records trajectory changes and priorities.' },
+  { id: 'visualization', cadence: 'daily', role: 'Deterministically materializes validated Progress metrics.' },
+  { id: 'coach', cadence: 'daily', role: 'Routes specialists and prepares the guided daily coaching session.' },
+];
 
 function inferredTarget(text, startDate) {
   const match = String(text || '').match(/\b(\d+)\s*(month|months|year|years)\b/i);
@@ -37,21 +55,74 @@ function personaGoals(persona, observedDate, existing = new Map()) {
   }));
 }
 
-function taskSummary(tasks) {
+function taskSummary(tasks, observedDate) {
   const total = tasks.length;
   const completed = tasks.filter((task) => task.completed).length;
-  const overdue = tasks.filter((task) => !task.completed && task.due?.date).length;
+  const overdue = tasks.filter((task) => (
+    !task.completed && task.due?.date && task.due.date.slice(0, 10) < observedDate
+  )).length;
   return { total, completed, overdue, completionRate: total ? completed / total : null };
 }
 
+function personaHabits(persona, workbook) {
+  const habitColumn = (persona?.board?.columns || [])
+    .find((column) => /^habits?$/i.test(column.title || ''));
+  const definitions = (habitColumn?.cards || []).map((card) => ({
+    id: card.id || stableId('habit', card.title),
+    title: card.title,
+    linkedGoal: card.linkedGoal || null,
+  }));
+  const workbookHabits = workbook?.habits || [];
+  const byTitle = new Map(workbookHabits.map((habit) => [
+    String(habit.label || '').toLowerCase().trim(),
+    habit,
+  ]));
+  return definitions.map((habit) => ({
+    ...habit,
+    scheduled: true,
+    complete: Boolean(byTitle.get(String(habit.title || '').toLowerCase().trim())?.complete),
+  }));
+}
+
+export function routingFor(outputs) {
+  const invoked = [
+    'goal',
+    'habit',
+    ...(outputs.pattern?.findings?.length ? ['pattern'] : []),
+    ...(outputs.memory?.findings?.length ? ['memory'] : []),
+    ...(outputs.prediction?.metrics?.forecasts?.length ? ['prediction'] : []),
+    ...(outputs['future-projection']?.metrics?.eligibleForecasts > 0 ? ['future-projection'] : []),
+    'visualization',
+    ...(outputs.weeklyReview ? ['weekly-review'] : []),
+    ...(outputs.monthlyReview ? ['monthly-review'] : []),
+    'coach',
+  ];
+  return {
+    invoked,
+    reasons: invoked.map((agent) => {
+      const registration = AGENT_REGISTRY.find((item) => item.id === agent);
+      return `${agent}: ${registration?.role || 'Included by the orchestrator.'}`;
+    }),
+  };
+}
+
 function timeSummary(entries) {
+  const byArea = { S: 0, H: 0, E: 0, L: 0, F: 0 };
   const minutes = (entries || []).reduce((sum, entry) => {
     const seconds = entry.duration > 0
       ? entry.duration
       : Math.max(0, (Date.now() - new Date(entry.start).getTime()) / 1000);
-    return sum + seconds / 60;
+    const entryMinutes = seconds / 60;
+    const text = `${entry.description || ''} ${(entry.tags || []).join(' ')}`;
+    const area = text.match(/(?:^|\s|#)([SHELF])(?:\s|$|:|-)/i)?.[1]?.toUpperCase();
+    if (area) byArea[area] += entryMinutes;
+    return sum + entryMinutes;
   }, 0);
-  return { entries: entries.length, minutes: Math.round(minutes) };
+  return {
+    entries: entries.length,
+    minutes: Math.round(minutes),
+    byArea: Object.fromEntries(Object.entries(byArea).map(([area, value]) => [area, Math.round(value)])),
+  };
 }
 
 export function goalMetrics(goal, snapshots) {
@@ -162,7 +233,8 @@ export async function runDailyOrchestration({ closeDate, force = false } = {}) {
   const runId = `daily-${observedDate}`;
   const runRef = db.doc(`users/${uid}/agentRuns/${runId}`);
   const existing = await runRef.get();
-  if (existing.exists && existing.data().stage === 'complete' && !force) return existing.data();
+  const existingRun = existing.data() || {};
+  if (existing.exists && existingRun.stage === 'complete' && !force) return existingRun;
 
   await runRef.set({
     runId,
@@ -170,7 +242,7 @@ export async function runDailyOrchestration({ closeDate, force = false } = {}) {
     observedDate,
     sessionDate,
     stage: 'created',
-    createdAt: existing.data()?.createdAt || new Date().toISOString(),
+    createdAt: existingRun.createdAt || new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   }, { merge: true });
   await setRun(runRef, 'ingesting');
@@ -187,16 +259,19 @@ export async function runDailyOrchestration({ closeDate, force = false } = {}) {
     db.doc(`serverCredentials/${uid}/providers/google`).get(),
   ]);
   const agentConfig = configSnap.data() || {};
-  const [todoistResult, togglResult, calendarResult] = await Promise.allSettled([
+  const [todoistResult, todoistBacklogResult, togglResult, calendarResult] = await Promise.allSettled([
     todoistEvidence(observedDate),
+    todoistBacklogEvidence(observedDate),
     togglEvidence(observedDate),
     calendarEvidence(observedDate, credentialSnap.data(), agentConfig.googleCalendarId || 'primary'),
   ]);
   const tasks = todoistResult.status === 'fulfilled' ? todoistResult.value : [];
+  const todoistBacklog = todoistBacklogResult.status === 'fulfilled' ? todoistBacklogResult.value : [];
   const timeEntries = togglResult.status === 'fulfilled' ? togglResult.value : [];
   const calendarEvents = calendarResult.status === 'fulfilled' ? calendarResult.value : [];
   const coverage = {
     todoist: todoistResult.status === 'fulfilled',
+    todoistBacklog: todoistBacklogResult.status === 'fulfilled',
     toggl: togglResult.status === 'fulfilled',
     calendar: calendarResult.status === 'fulfilled',
     health: healthSnap.exists,
@@ -205,6 +280,7 @@ export async function runDailyOrchestration({ closeDate, force = false } = {}) {
   const persona = personaSnap.data() || {};
   const storedGoals = new Map(goalsSnap.docs.map((doc) => [doc.id, doc.data()]));
   const goals = personaGoals(persona, observedDate, storedGoals);
+  const habits = personaHabits(persona, workbookSnap.data());
   const historicalEvidence = recentEvidenceSnap.docs.map((doc) => doc.data());
   const evidenceId = `daily-${observedDate}`;
   const evidence = {
@@ -213,7 +289,9 @@ export async function runDailyOrchestration({ closeDate, force = false } = {}) {
     date: observedDate,
     immutable: true,
     todoist: tasks,
-    todoistSummary: taskSummary(tasks),
+    todoistSummary: taskSummary(tasks, observedDate),
+    todoistBacklog,
+    todoistBacklogSummary: taskSummary(todoistBacklog, observedDate),
     toggl: timeEntries,
     togglSummary: timeSummary(timeEntries),
     calendar: calendarEvents,
@@ -224,11 +302,11 @@ export async function runDailyOrchestration({ closeDate, force = false } = {}) {
     coverage,
     capturedAt: new Date().toISOString(),
   };
-  await userRef.collection('dailyEvidence').doc(observedDate).set(evidence);
-  if (journalSnap.exists) {
+  await userRef.collection('dailyEvidence').doc(observedDate).set(evidence, { merge: false });
+  if (journalSnap.exists && !journalSnap.data()?.closedAt) {
     await journalSnap.ref.set({ closedAt: new Date().toISOString() }, { merge: true });
   }
-  if (workbookSnap.exists) {
+  if (workbookSnap.exists && !workbookSnap.data()?.closedAt) {
     await workbookSnap.ref.set({ closedAt: new Date().toISOString(), editable: false }, { merge: true });
   }
 
@@ -269,7 +347,19 @@ export async function runDailyOrchestration({ closeDate, force = false } = {}) {
     }),
     habit: envelope('habit', runId, observedPeriod, evidenceIds, {
       confidence: coverage.journal ? 0.65 : 0.4,
+      findings: habits.map((habit) => ({
+        habitId: habit.id,
+        title: habit.title,
+        scheduled: habit.scheduled,
+        complete: habit.complete,
+        linkedGoal: habit.linkedGoal,
+      })),
       metrics: {
+        opportunities: habits.length,
+        completions: habits.filter((habit) => habit.complete).length,
+        adherence: habits.length
+          ? habits.filter((habit) => habit.complete).length / habits.length
+          : null,
         plannedTasks: evidence.todoistSummary.total,
         completedTasks: evidence.todoistSummary.completed,
         trackedMinutes: evidence.togglSummary.minutes,
@@ -297,6 +387,31 @@ export async function runDailyOrchestration({ closeDate, force = false } = {}) {
         })),
       },
     }),
+    'future-projection': envelope('future-projection', runId, observedPeriod, evidenceIds, {
+      confidence: goalResults.some((goal) => goal.forecastEligible) ? 0.68 : 0.25,
+      findings: goalResults.map((goal) => ({
+        goalId: goal.id,
+        title: goal.title,
+        scenario: goal.predictedFinish
+          ? `At the measured pace, this goal is projected for ${goal.predictedFinish}.`
+          : 'The system is still building enough evidence for a dated projection.',
+      })),
+      recommendations: goalResults
+        .filter((goal) => !goal.forecastEligible)
+        .map((goal) => `Keep recording measurable progress for ${goal.title}.`),
+      metrics: {
+        eligibleForecasts: goalResults.filter((goal) => goal.forecastEligible).length,
+      },
+    }),
+    visualization: envelope('visualization', runId, observedPeriod, evidenceIds, {
+      confidence: 1,
+      metrics: {
+        goals: goalResults,
+        shelfBalance: evidence.togglSummary,
+        freshness: evidence.capturedAt,
+      },
+      promptVersion: 'deterministic-v1',
+    }),
   };
 
   const sessionDay = new Date(`${sessionDate}T12:00:00+05:00`);
@@ -323,9 +438,6 @@ export async function runDailyOrchestration({ closeDate, force = false } = {}) {
 
   await setRun(runRef, 'analyzing');
   const batch = db.batch();
-  Object.entries(outputs).forEach(([agent, output]) => {
-    batch.set(runRef.collection('outputs').doc(agent), output);
-  });
   if (outputs.weeklyReview) {
     batch.set(userRef.collection('reviews').doc(`week-${observedDate}`), {
       ...outputs.weeklyReview,
@@ -356,12 +468,40 @@ export async function runDailyOrchestration({ closeDate, force = false } = {}) {
       updatedAt: new Date().toISOString(),
     }, { merge: true });
   });
+  habits.forEach((habit) => {
+    batch.set(userRef.collection('habits').doc(habit.id), {
+      id: habit.id,
+      title: habit.title,
+      linkedGoal: habit.linkedGoal,
+      updatedAt: new Date().toISOString(),
+    }, { merge: true });
+    batch.set(userRef.collection('habitSnapshots').doc(`${habit.id}_${observedDate}`), {
+      habitId: habit.id,
+      date: observedDate,
+      scheduled: habit.scheduled,
+      complete: habit.complete,
+      evidenceIds,
+      generatedAt: new Date().toISOString(),
+    });
+  });
+  detectedPatterns.forEach((pattern) => {
+    batch.set(userRef.collection('insights').doc(pattern.id), {
+      ...pattern,
+      type: 'pattern',
+      runId,
+      confidence: outputs.pattern.confidence,
+      generatedAt: new Date().toISOString(),
+    }, { merge: true });
+  });
   batch.set(userRef.collection('progressViews').doc('current'), {
     schemaVersion: 1,
     generatedAt: new Date().toISOString(),
     observedThrough: observedDate,
     goals: goalResults,
+    habits: outputs.habit.metrics,
+    patterns: detectedPatterns,
     shelfBalance: evidence.togglSummary,
+    evidenceIds,
     latestRunId: runId,
   }, { merge: true });
   await batch.commit();
@@ -374,8 +514,34 @@ export async function runDailyOrchestration({ closeDate, force = false } = {}) {
       note: 'Daily task actions are finalized during the guided coaching strategy step.',
     },
   });
-  const prepared = await prepareWithGemini(evidence, outputs);
+  const prepared = !force && existingRun.preparedCoach
+    ? existingRun.preparedCoach
+    : await prepareWithGemini(evidence, outputs);
+  const routing = routingFor(outputs);
+  const memoryFindings = (prepared.themes || []).map((theme) => ({
+    id: stableId('memory', theme.toLowerCase().trim()),
+    text: theme,
+    type: 'daily-theme',
+    provenance: evidenceIds,
+  }));
+  outputs.memory = envelope('memory', runId, observedPeriod, evidenceIds, {
+    confidence: coverage.journal ? 0.55 : 0.2,
+    findings: memoryFindings,
+  });
+  outputs.coach = envelope('coach', runId, observedPeriod, evidenceIds, {
+    confidence: Object.values(coverage).filter(Boolean).length / Object.keys(coverage).length,
+    findings: prepared.observations || [],
+    recommendations: [
+      prepared.strategySeed,
+      ...(prepared.openingQuestions || []),
+    ].filter(Boolean),
+    metrics: { routing },
+    promptVersion: 'coach-session-v1',
+  });
   const insightBatch = db.batch();
+  Object.entries(outputs).forEach(([agent, output]) => {
+    insightBatch.set(runRef.collection('outputs').doc(agent), output);
+  });
   (prepared.observations || []).forEach((observation, index) => {
     const id = `${runId}-observation-${index + 1}`;
     insightBatch.set(userRef.collection('insights').doc(id), {
@@ -388,21 +554,28 @@ export async function runDailyOrchestration({ closeDate, force = false } = {}) {
       generatedAt: new Date().toISOString(),
     });
   });
-  (prepared.themes || []).forEach((theme, index) => {
-    const id = `${runId}-memory-${index + 1}`;
+  memoryFindings.forEach((memory) => {
+    const id = memory.id;
     insightBatch.set(userRef.collection('memories').doc(id), {
       id,
       runId,
       type: 'daily-theme',
-      text: theme,
+      text: memory.text,
       evidenceIds,
+      provenance: memory.provenance,
       confidence: 0.55,
       status: 'active',
+      supersedes: null,
       generatedAt: new Date().toISOString(),
-    });
+      updatedAt: new Date().toISOString(),
+    }, { merge: true });
   });
   await insightBatch.commit();
-  await setRun(runRef, 'preparing-session', { routing: prepared.routing });
+  await setRun(runRef, 'preparing-session', {
+    routing,
+    preparedCoach: prepared,
+    agentRegistryVersion: 1,
+  });
   await userRef.collection('dailyBriefs').doc(sessionDate).set({
     schemaVersion: 1,
     date: sessionDate,
@@ -414,7 +587,7 @@ export async function runDailyOrchestration({ closeDate, force = false } = {}) {
     openingQuestions: prepared.openingQuestions || [],
     themes: prepared.themes || [],
     strategySeed: prepared.strategySeed || '',
-    routing: prepared.routing || {},
+    routing,
     evidenceCoverage: coverage,
     agentOutputIds: Object.keys(outputs).map((agent) => `${runId}/outputs/${agent}`),
     preparedAt: new Date().toISOString(),
