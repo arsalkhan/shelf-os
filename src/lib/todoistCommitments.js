@@ -64,8 +64,27 @@ export async function applyCoachTodoistActions(actions = []) {
       const created = await createTask({
         content: action.content,
         project_id: project.id,
-        labels: labelsForShelfArea([], areaCode),
+        labels: labelsForShelfArea(['shelf-os'], areaCode),
+        priority: Math.max(1, Math.min(4, Number(action.priority) || 1)),
+        description: [
+          action.reason,
+          action.linkedGoal ? `Linked goal: ${action.linkedGoal}` : '',
+          action.estimatedMinutes ? `Estimated duration: ${action.estimatedMinutes} minutes` : '',
+        ].filter(Boolean).join('\n'),
+        ...(action.estimatedMinutes ? {
+          duration: Number(action.estimatedMinutes),
+          duration_unit: 'minute',
+        } : {}),
         ...duePatch(action),
+        _shelfAction: {
+          idempotencyKey: [
+            'coach-create',
+            action.dueDate,
+            normalized(action.content),
+          ].join('-'),
+          reason: action.reason || 'Daily coaching commitment',
+          evidenceIds: action.evidenceIds || [],
+        },
       });
       knownTasks.push(created);
     } else if (action.action === 'reschedule' && action.taskId) {
@@ -75,6 +94,11 @@ export async function applyCoachTodoistActions(actions = []) {
       }
       await updateTask(action.taskId, {
         ...duePatch(action),
+        _shelfAction: {
+          idempotencyKey: `coach-reschedule-${action.taskId}-${action.dueDate}-${action.dueTime || 'day'}`,
+          reason: action.reason || 'Daily coaching reschedule',
+          evidenceIds: action.evidenceIds || [],
+        },
       });
       Object.assign(existingTask, {
         due: {

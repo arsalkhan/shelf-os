@@ -6,7 +6,7 @@ import TimerBar from './components/TimerBar';
 import LoginScreen from './components/LoginScreen';
 import Session from './pages/Session';
 import Calendar from './pages/Calendar';
-import Visualize from './pages/Visualize';
+import Progress from './pages/Progress';
 import Persona from './pages/Persona';
 import Tasks from './pages/Tasks';
 import { ensurePersonaGoals } from './lib/personaGoals';
@@ -50,8 +50,9 @@ function Shell() {
         <Routes>
           <Route path="/" element={<Session />} />
           <Route path="/calendar" element={<Calendar />} />
-          <Route path="/visualize" element={<Visualize />} />
-          <Route path="/visualize/:goalId" element={<Visualize />} />
+          <Route path="/progress" element={<Progress />} />
+          <Route path="/visualize" element={<Navigate to="/progress" replace />} />
+          <Route path="/visualize/:goalId" element={<Navigate to="/progress" replace />} />
           <Route path="/persona" element={<Persona />} />
           <Route path="/tasks" element={<Tasks />} />
           <Route path="/journal" element={<Navigate to="/" replace />} />

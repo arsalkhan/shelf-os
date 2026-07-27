@@ -1,0 +1,367 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  IconActivity,
+  IconArrowLeft,
+  IconArrowRight,
+  IconBrain,
+  IconCalendarTime,
+  IconChevronRight,
+  IconClock,
+} from '@tabler/icons-react';
+import {
+  addDays,
+  addMonths,
+  addYears,
+  differenceInCalendarDays,
+  format,
+  parseISO,
+  subDays,
+  subMonths,
+  subYears,
+} from 'date-fns';
+import { useApp } from '../context/AppContext';
+import {
+  getProgressView,
+  getRecentActions,
+  getRecentAgentRuns,
+  getRecentReviews,
+  getRecentWorkbooks,
+  todayKey,
+} from '../lib/data';
+import { ensurePersonaGoals } from '../lib/personaGoals';
+import { undoAgentAction } from '../lib/agents';
+import DailyWorkbook from '../components/DailyWorkbook';
+
+const WINDOWS = [
+  { id: 'month', label: 'Month' },
+  { id: 'quarter', label: 'Quarter' },
+  { id: 'year', label: 'Year' },
+  { id: '5-years', label: '5 Years' },
+  { id: '10-years', label: '10 Years' },
+];
+
+const AREA_COLORS = {
+  SPIRITUAL: 'var(--shelf-s)',
+  HEALTH: 'var(--shelf-h)',
+  PERSONAL: 'var(--shelf-e)',
+  RELATIONSHIP: 'var(--shelf-l)',
+  FINANCIAL: 'var(--shelf-f)',
+};
+
+function rangeFor(windowId, anchor) {
+  if (windowId === 'month') return { start: subDays(anchor, 7), end: addDays(anchor, 24) };
+  if (windowId === 'quarter') return { start: subMonths(anchor, 1), end: addMonths(anchor, 2) };
+  if (windowId === 'year') return { start: subMonths(anchor, 2), end: addMonths(anchor, 10) };
+  if (windowId === '5-years') return { start: subYears(anchor, 1), end: addYears(anchor, 4) };
+  return { start: subYears(anchor, 2), end: addYears(anchor, 8) };
+}
+
+function shiftAnchor(windowId, date, direction) {
+  if (windowId === 'month') return addMonths(date, direction);
+  if (windowId === 'quarter') return addMonths(date, direction * 3);
+  if (windowId === 'year') return addYears(date, direction);
+  if (windowId === '5-years') return addYears(date, direction * 5);
+  return addYears(date, direction * 10);
+}
+
+function ticksFor(windowId, range) {
+  const ticks = [];
+  let cursor = range.start;
+  const step = windowId === 'month' ? 3 : windowId === 'quarter' ? 14 : windowId === 'year' ? 2 : 12;
+  while (cursor <= range.end) {
+    ticks.push(cursor);
+    cursor = windowId === 'month' || windowId === 'quarter'
+      ? addDays(cursor, step)
+      : addMonths(cursor, step);
+  }
+  return ticks;
+}
+
+function percent(date, range) {
+  const total = differenceInCalendarDays(range.end, range.start) || 1;
+  return Math.max(0, Math.min(100, differenceInCalendarDays(date, range.start) / total * 100));
+}
+
+function categories(goal) {
+  const match = String(goal.context || '').match(/SHELF:\s*([A-Z]+)/i);
+  return match?.[1]?.toUpperCase() || 'PERSONAL';
+}
+
+function goalsFromPersona(persona) {
+  const column = (persona?.board?.columns || []).find((item) => /^goals?$/i.test(item.title || ''));
+  return (column?.cards || []).map((card) => {
+    const startedAt = card.startedAt || format(new Date(), 'yyyy-MM-dd');
+    const duration = `${card.title || ''} ${card.content || ''}`.match(/\b(\d+)\s*(month|months|year|years)\b/i);
+    let targetDate = card.targetDate || null;
+    if (!targetDate && duration) {
+      const start = parseISO(startedAt);
+      targetDate = format(
+        duration[2].toLowerCase().startsWith('month')
+          ? addMonths(start, Number(duration[1]))
+          : addYears(start, Number(duration[1])),
+        'yyyy-MM-dd'
+      );
+    }
+    return {
+    id: card.id,
+    title: card.title,
+    context: card.content || '',
+    startedAt,
+    targetDate,
+    predictedFinish: null,
+    progress: null,
+    forecastEligible: false,
+    milestones: card.milestones || [],
+  };
+  });
+}
+
+function formatPercent(value) {
+  return Number.isFinite(value) ? `${Math.round(value * 100)}%` : 'Unmeasured';
+}
+
+function dateLabel(value) {
+  if (!value) return 'Building forecast';
+  try { return format(parseISO(value), 'MMM d, yyyy'); } catch { return value; }
+}
+
+export default function Progress() {
+  const { uid } = useApp();
+  const [windowId, setWindowId] = useState('year');
+  const [anchor, setAnchor] = useState(new Date());
+  const [record, setRecord] = useState(null);
+  const [runs, setRuns] = useState([]);
+  const [actions, setActions] = useState([]);
+  const [reviews, setReviews] = useState([]);
+  const [workbooks, setWorkbooks] = useState([]);
+  const [selectedId, setSelectedId] = useState('');
+  const [selectedWorkbook, setSelectedWorkbook] = useState(null);
+  const [actionError, setActionError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const range = useMemo(() => rangeFor(windowId, anchor), [windowId, anchor]);
+  const ticks = useMemo(() => ticksFor(windowId, range), [windowId, range]);
+  const goals = record?.goals || [];
+  const selected = goals.find((goal) => goal.id === selectedId) || null;
+
+  useEffect(() => {
+    if (!uid) return;
+    let active = true;
+    (async () => {
+      const [progress, recentRuns, recentActions, recentReviews, recentWorkbooks] = await Promise.all([
+        getProgressView(uid).catch(() => null),
+        getRecentAgentRuns(uid).catch(() => []),
+        getRecentActions(uid).catch(() => []),
+        getRecentReviews(uid).catch(() => []),
+        getRecentWorkbooks(uid).catch(() => []),
+      ]);
+      let next = progress;
+      if (!next) {
+        const persona = await ensurePersonaGoals(uid);
+        next = { goals: goalsFromPersona(persona), generatedAt: null, observedThrough: null };
+      }
+      if (!active) return;
+      setRecord(next);
+      setRuns(recentRuns);
+      setActions(recentActions);
+      setReviews(recentReviews);
+      setWorkbooks(recentWorkbooks.filter((item) => (
+        Boolean(item.closedAt) || item.date < todayKey()
+      )));
+      setLoading(false);
+    })();
+    return () => { active = false; };
+  }, [uid]);
+
+  if (loading) {
+    return <div className="experience-loading"><span /><p>Materializing your trajectory…</p></div>;
+  }
+
+  async function undo(actionId) {
+    setActionError('');
+    try {
+      await undoAgentAction(actionId);
+      setActions((items) => items.map((item) => item.id === actionId ? { ...item, status: 'undone' } : item));
+    } catch (error) {
+      setActionError(error.message || 'Undo failed');
+    }
+  }
+
+  return (
+    <div className="progress-page page-frame">
+      <header className="progress-title">
+        <div><p>Trajectory, not productivity</p><h1>Progress</h1></div>
+        <span><IconActivity size={14} /> Evidence through {record?.observedThrough || 'today'}</span>
+      </header>
+
+      <section className="goal-timeline-shell">
+        <header className="timeline-toolbar">
+          <div className="timeline-window-tabs">
+            {WINDOWS.map((item) => (
+              <button
+                type="button"
+                className={windowId === item.id ? 'is-active' : ''}
+                onClick={() => setWindowId(item.id)}
+                key={item.id}
+              >{item.label}</button>
+            ))}
+          </div>
+          <div className="timeline-navigation">
+            <button type="button" onClick={() => setAnchor(shiftAnchor(windowId, anchor, -1))} aria-label="Previous period"><IconArrowLeft size={16} /></button>
+            <button type="button" onClick={() => setAnchor(new Date())}>Today</button>
+            <button type="button" onClick={() => setAnchor(shiftAnchor(windowId, anchor, 1))} aria-label="Next period"><IconArrowRight size={16} /></button>
+          </div>
+        </header>
+
+        <div className="goal-timeline">
+          <div className="timeline-ruler">
+            {ticks.map((tick) => (
+              <span style={{ left: `${percent(tick, range)}%` }} key={tick.toISOString()}>
+                {windowId === 'month' || windowId === 'quarter'
+                  ? format(tick, 'd MMM')
+                  : windowId === 'year' ? format(tick, 'MMM') : format(tick, 'yyyy')}
+              </span>
+            ))}
+          </div>
+          <div className="timeline-grid" aria-hidden>
+            {ticks.map((tick) => <i style={{ left: `${percent(tick, range)}%` }} key={tick.toISOString()} />)}
+          </div>
+          {new Date() >= range.start && new Date() <= range.end && (
+            <div className="timeline-today" style={{ left: `${percent(new Date(), range)}%` }}><span>Today</span></div>
+          )}
+          <div className="timeline-lanes">
+            {goals.map((goal) => {
+              const fallbackStart = subDays(new Date(), 1);
+              const start = goal.startedAt ? parseISO(goal.startedAt) : fallbackStart;
+              const finishValue = goal.predictedFinish || goal.targetDate;
+              const finish = finishValue ? parseISO(finishValue) : addDays(start, 90);
+              const left = percent(start, range);
+              const right = percent(finish, range);
+              const width = Math.max(8, right - left);
+              const area = categories(goal);
+              return (
+                <button
+                  type="button"
+                  className={`timeline-goal-bar ${finishValue ? '' : 'is-building'}`}
+                  style={{
+                    left: `${left}%`,
+                    width: `${width}%`,
+                    '--goal-color': AREA_COLORS[area],
+                    '--goal-progress': `${Number.isFinite(goal.progress) ? goal.progress * 100 : 0}%`,
+                  }}
+                  onClick={() => setSelectedId(goal.id)}
+                  key={goal.id}
+                >
+                  <i />
+                  <span>{goal.title}</span>
+                  <small>{finishValue ? dateLabel(finishValue) : 'Building forecast'}</small>
+                </button>
+              );
+            })}
+            {!goals.length && <div className="timeline-empty">Add goals in Persona to begin measuring a trajectory.</div>}
+          </div>
+        </div>
+      </section>
+
+      <section className="progress-evidence-grid">
+        <article>
+          <span><IconBrain size={17} /> Agent preparation</span>
+          <strong>{runs[0]?.stage === 'complete' ? 'Latest run complete' : 'Evidence accumulating'}</strong>
+          <p>{runs[0]?.routing?.invoked?.length || 0} specialists routed in the latest prepared session.</p>
+          <div className="agent-run-pills">
+            {(runs[0]?.routing?.invoked || ['goal', 'habit']).map((agent) => <i key={agent}>{agent}</i>)}
+          </div>
+        </article>
+        <article>
+          <span><IconCalendarTime size={17} /> Reviews</span>
+          <strong>{reviews.length ? reviews[0].title || 'Latest review ready' : 'Building review history'}</strong>
+          <p>Weekly reviews need a closed week; monthly reviews appear after the final midnight close.</p>
+        </article>
+        <article>
+          <span><IconClock size={17} /> Action ledger</span>
+          <strong>{actions.length} recorded actions</strong>
+          <p>Autonomous changes retain their reason, evidence, status, and compensating undo record.</p>
+        </article>
+      </section>
+
+      {!!actions.length && (
+        <section className="progress-action-ledger">
+          <header><span>Autonomous action ledger</span><strong>{actions.length} retained</strong></header>
+          {actionError && <p>{actionError}</p>}
+          <div>
+            {actions.slice(0, 8).map((action) => (
+              <article key={action.id}>
+                <span><i className={`is-${action.status}`} />{action.provider}</span>
+                <strong>{action.action?.replace(/Task$/, ' task')}</strong>
+                <small>{action.reason}</small>
+                <button
+                  type="button"
+                  disabled={action.status !== 'applied'}
+                  onClick={() => undo(action.id)}
+                >{action.status === 'undone' ? 'Undone' : 'Undo'}</button>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {!!workbooks.length && (
+        <section className="progress-workbook-archive">
+          <header><span>Daily workbook archive</span><strong>Read-only record</strong></header>
+          <div>
+            {workbooks.map((item) => (
+              <button type="button" onClick={() => setSelectedWorkbook(item)} key={item.date}>
+                <span>{format(parseISO(item.date), 'MMM d')}</span>
+                <strong>{item.focus || 'Daily coaching workbook'}</strong>
+                <IconChevronRight size={15} />
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {selected && (
+        <>
+          <button className="progress-drawer-scrim" type="button" onClick={() => setSelectedId('')} aria-label="Close goal detail" />
+          <aside className="progress-goal-drawer">
+            <button type="button" onClick={() => setSelectedId('')}><IconArrowRight size={18} /> Close</button>
+            <p className="eyebrow">{categories(selected)} · Goal trajectory</p>
+            <h2>{selected.title}</h2>
+            <div className="goal-position-grid">
+              <div><span>Where you started</span><strong>{selected.baseline ?? 'Baseline pending'}</strong></div>
+              <IconChevronRight size={18} />
+              <div><span>Where you are now</span><strong>{selected.current ?? formatPercent(selected.progress)}</strong></div>
+              <IconChevronRight size={18} />
+              <div><span>Finish line</span><strong>{dateLabel(selected.predictedFinish)}</strong></div>
+            </div>
+            <section>
+              <span>Measured progress</span>
+              <div className="drawer-progress"><i style={{ width: formatPercent(selected.progress) === 'Unmeasured' ? '0%' : formatPercent(selected.progress) }} /></div>
+              <p>{formatPercent(selected.progress)} · {selected.forecastEligible ? 'Forecast supported by recent velocity.' : 'At least 14 active days and two progress observations are required.'}</p>
+            </section>
+            <section className="drawer-facts">
+              <div><span>Target date</span><strong>{dateLabel(selected.targetDate)}</strong></div>
+              <div><span>Current velocity</span><strong>{selected.velocity ? `${(selected.velocity * 100).toFixed(2)}% / day` : 'Not established'}</strong></div>
+              <div><span>Confidence</span><strong>{selected.forecastEligible ? 'Evidence-backed' : 'Building'}</strong></div>
+            </section>
+            <section>
+              <span>Milestones</span>
+              {(selected.milestones || []).length ? (
+                <ul>{selected.milestones.map((item) => <li key={item.title || item.label}>{item.title || item.label}</li>)}</ul>
+              ) : <p>No measurable milestones have been defined yet.</p>}
+            </section>
+          </aside>
+        </>
+      )}
+
+      {selectedWorkbook && (
+        <>
+          <button className="progress-drawer-scrim" type="button" onClick={() => setSelectedWorkbook(null)} aria-label="Close workbook archive" />
+          <aside className="progress-workbook-drawer">
+            <button type="button" onClick={() => setSelectedWorkbook(null)}><IconArrowRight size={18} /> Close</button>
+            <DailyWorkbook workbook={selectedWorkbook} locked onChange={() => {}} />
+          </aside>
+        </>
+      )}
+    </div>
+  );
+}

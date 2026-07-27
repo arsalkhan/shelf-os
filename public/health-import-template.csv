@@ -1,0 +1,2 @@
+date,sleep_minutes,sleep_quality,energy,mood,weight_kg,exercise_minutes,steps,resting_hr,systolic_bp,diastolic_bp,blood_glucose_mg_dl,notes
+2026-07-28,420,4,4,4,75.5,45,8000,62,118,76,92,"Optional daily context"

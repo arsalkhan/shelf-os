@@ -8,6 +8,7 @@ import {
   orderBy,
   query,
   setDoc,
+  writeBatch,
   where,
 } from 'firebase/firestore';
 import { db } from './firebase';
@@ -105,6 +106,110 @@ export async function getLocalTasks(uid) {
 
 export async function saveLocalTasks(uid, items) {
   await setDoc(doc(db, 'users', uid, 'meta', 'localTasks'), { items }, { merge: true });
+}
+
+export async function saveAgentConfig(uid, config) {
+  await setDoc(doc(db, 'users', uid, 'meta', 'agentConfig'), {
+    ...config,
+    updatedAt: new Date().toISOString(),
+  }, { merge: true });
+}
+
+// ---- Prepared daily coaching and editable workbook ----
+export async function getDailyBrief(uid, dateKey = todayKey()) {
+  const snap = await getDoc(doc(db, 'users', uid, 'dailyBriefs', dateKey));
+  return snap.exists() ? snap.data() : null;
+}
+
+export async function getWorkbook(uid, dateKey = todayKey()) {
+  const snap = await getDoc(doc(db, 'users', uid, 'workbooks', dateKey));
+  return snap.exists() ? snap.data() : null;
+}
+
+export async function saveWorkbook(uid, dateKey, workbook) {
+  const ref = doc(db, 'users', uid, 'workbooks', dateKey);
+  const current = await getDoc(ref);
+  if (current.exists() && current.data().closedAt) throw new Error('This workbook is closed');
+  await setDoc(ref, {
+    ...workbook,
+    date: dateKey,
+    editable: true,
+    updatedAt: new Date().toISOString(),
+  }, { merge: true });
+}
+
+export async function getRecentWorkbooks(uid, count = 14) {
+  const q = query(
+    collection(db, 'users', uid, 'workbooks'),
+    orderBy('date', 'desc'),
+    limit(count)
+  );
+  const snap = await getDocs(q);
+  return snap.docs.map((item) => item.data());
+}
+
+// ---- Health check-ins and imports ----
+export async function getHealthDay(uid, dateKey = todayKey()) {
+  const snap = await getDoc(doc(db, 'users', uid, 'healthDays', dateKey));
+  return snap.exists() ? snap.data() : null;
+}
+
+export async function saveHealthDay(uid, dateKey, values) {
+  await setDoc(doc(db, 'users', uid, 'healthDays', dateKey), {
+    ...values,
+    date: dateKey,
+    source: values.source || 'manual',
+    updatedAt: new Date().toISOString(),
+  }, { merge: true });
+}
+
+export async function importHealthDays(uid, rows) {
+  const batch = writeBatch(db);
+  rows.forEach((row) => {
+    batch.set(doc(db, 'users', uid, 'healthDays', row.date), {
+      ...row,
+      source: 'csv',
+      importedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    }, { merge: true });
+  });
+  await batch.commit();
+}
+
+// ---- Agent outputs and Progress materialization ----
+export async function getProgressView(uid) {
+  const snap = await getDoc(doc(db, 'users', uid, 'progressViews', 'current'));
+  return snap.exists() ? snap.data() : null;
+}
+
+export async function getRecentAgentRuns(uid, count = 12) {
+  const q = query(
+    collection(db, 'users', uid, 'agentRuns'),
+    orderBy('updatedAt', 'desc'),
+    limit(count)
+  );
+  const snap = await getDocs(q);
+  return snap.docs.map((item) => item.data());
+}
+
+export async function getRecentActions(uid, count = 30) {
+  const q = query(
+    collection(db, 'users', uid, 'actions'),
+    orderBy('updatedAt', 'desc'),
+    limit(count)
+  );
+  const snap = await getDocs(q);
+  return snap.docs.map((item) => ({ id: item.id, ...item.data() }));
+}
+
+export async function getRecentReviews(uid, count = 8) {
+  const q = query(
+    collection(db, 'users', uid, 'reviews'),
+    orderBy('generatedAt', 'desc'),
+    limit(count)
+  );
+  const snap = await getDocs(q);
+  return snap.docs.map((item) => ({ id: item.id, ...item.data() }));
 }
 
 export { todayKey };

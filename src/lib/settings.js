@@ -20,6 +20,7 @@ const defaults = {
   geminiApiKey: '',
   googleClientId: '', // OAuth client ID for Google Calendar (see SETUP.md)
   googleCalendarId: 'primary',
+  agentAutonomyEnabled: false,
 };
 
 export function getSettings() {

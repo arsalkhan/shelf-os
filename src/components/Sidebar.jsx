@@ -16,7 +16,7 @@ import { useApp } from '../context/AppContext';
 const PRIMARY_NAV = [
   { to: '/calendar', label: 'Calendar', icon: IconCalendarEvent },
   { to: '/', label: 'Session', icon: IconSparkles },
-  { to: '/visualize', label: 'Visualize', icon: IconChartDots3 },
+  { to: '/progress', label: 'Progress', icon: IconChartDots3 },
 ];
 
 export default function Sidebar() {

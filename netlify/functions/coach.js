@@ -4,7 +4,10 @@
 import { requireOwner } from './_auth.js';
 
 const MODELS = ['gemini-3.5-flash', 'gemini-2.5-flash'];
-const RETRYABLE_MODEL_STATUSES = new Set([404, 429]);
+// A newly introduced model can return 400 when a generation option is not
+// supported yet. Let the stable fallback model handle that request instead of
+// forcing the client into its deterministic coaching fallback.
+const RETRYABLE_MODEL_STATUSES = new Set([400, 404, 429]);
 
 export async function handler(event) {
   const authError = await requireOwner(event);

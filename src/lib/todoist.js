@@ -21,7 +21,10 @@ export const getTasks = (filter) => call('getTasks', { filter });
 export const getProjects = () => call('getProjects', {});
 export const completeTask = (taskId) => call('completeTask', { taskId });
 export const createTask = (task) => call('createTask', task);
-export const updateTask = (taskId, patch) => call('updateTask', { taskId, patch });
+export const updateTask = (taskId, patch) => {
+  const { _shelfAction, ...cleanPatch } = patch;
+  return call('updateTask', { taskId, patch: cleanPatch, _shelfAction });
+};
 export const deleteTask = (taskId) => call('deleteTask', { taskId });
 export const getCompletedToday = () => call('getCompletedToday', {});
 export const getCompletedByDueDate = (date) => call('getCompletedByDueDate', { date });
