@@ -108,32 +108,36 @@ export default function Sidebar() {
         </>
       )}
 
-      <nav className="app-tab-bar" aria-label="Primary navigation">
-        <div className="app-tab-bar-inner">
-          {PRIMARY_NAV.map((item) => {
-            const Icon = item.icon;
-            return (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.to === '/'}
-                className={({ isActive }) => `app-tab focus-ring ${isActive ? 'is-active' : ''}`}
-              >
-                <span className="app-tab-icon">
-                  <Icon size={31} stroke={1.85} aria-hidden />
-                </span>
-                <span className="app-tab-label">{item.label}</span>
-              </NavLink>
-            );
-          })}
-        </div>
-      </nav>
-
       {settingsOpen && (
         <SettingsModal
           onClose={() => setSettingsOpen(false)}
         />
       )}
     </>
+  );
+}
+
+export function BottomNav() {
+  return (
+    <nav className="app-tab-bar" aria-label="Primary navigation">
+      <div className="app-tab-bar-inner">
+        {PRIMARY_NAV.map((item) => {
+          const Icon = item.icon;
+          return (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.to === '/'}
+              className={({ isActive }) => `app-tab focus-ring ${isActive ? 'is-active' : ''}`}
+            >
+              <span className="app-tab-icon">
+                <Icon size={24} stroke={1.8} aria-hidden />
+              </span>
+              <span className="app-tab-label">{item.label}</span>
+            </NavLink>
+          );
+        })}
+      </div>
+    </nav>
   );
 }

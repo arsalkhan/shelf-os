@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { BrowserRouter, Navigate, Routes, Route } from 'react-router-dom';
 import { AppProvider, useApp } from './context/AppContext';
-import Sidebar from './components/Sidebar';
+import Sidebar, { BottomNav } from './components/Sidebar';
 import TimerBar from './components/TimerBar';
 import LoginScreen from './components/LoginScreen';
 import Session from './pages/Session';
@@ -60,6 +60,7 @@ function Shell() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
+      <BottomNav />
     </div>
   );
 }

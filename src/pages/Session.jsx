@@ -8,6 +8,7 @@ import {
   IconTargetArrow,
 } from '@tabler/icons-react';
 import { format, subDays } from 'date-fns';
+import ActionDock from '../components/ActionDock';
 import VoiceTextarea from '../components/VoiceTextarea';
 import DailyWorkbook from '../components/DailyWorkbook';
 import { useApp } from '../context/AppContext';
@@ -455,28 +456,41 @@ export default function Session() {
 
   if (stage === 'execution' && workbook) {
     return (
-      <div className="workbook-page page-frame">
+      <div className="workbook-page page-frame has-action-dock">
         <header className="workbook-route-header">
           <div><span>Execution mode</span><strong>{format(new Date(), 'EEEE, MMMM d')}</strong></div>
-          <div className="workbook-header-actions">
+          <p className={`workbook-save-state ${saveState}`}>{saveState === 'saving' ? 'Saving…' : saveState === 'error' ? 'Save failed' : 'Saved'}</p>
+        </header>
+        <DailyWorkbook workbook={workbook} locked={Boolean(workbook.closedAt)} onChange={updateWorkbook} />
+        {!workbook.closedAt && (
+          <ActionDock>
             <button
               type="button"
+              className="gold-button"
               onClick={() => {
                 setWorkbook(null);
                 if (strategy) setStage('strategy');
                 else void prepareStrategy();
               }}
-            >Rebuild action plan</button>
-            <p className={`workbook-save-state ${saveState}`}>{saveState === 'saving' ? 'Saving…' : saveState === 'error' ? 'Save failed' : 'Saved to Firestore'}</p>
-          </div>
-        </header>
-        <DailyWorkbook workbook={workbook} locked={Boolean(workbook.closedAt)} onChange={updateWorkbook} />
+            >
+              Rebuild plan
+            </button>
+          </ActionDock>
+        )}
       </div>
     );
   }
 
+  const showDock = stage === 'welcome'
+    || stage === 'mind'
+    || stage === 'review'
+    || stage === 'coaching'
+    || (stage === 'reflection' && reflection && !thinking)
+    || (stage === 'strategy' && strategy)
+    || (stage === 'tasks' && !thinking);
+
   return (
-    <div className="guided-session page-frame">
+    <div className={`guided-session page-frame${showDock ? ' has-action-dock' : ''}`}>
       <header className="guided-progress">
         <div>
           <span>Daily coaching session</span>
@@ -502,9 +516,6 @@ export default function Session() {
             ))}
           </div>
           <p className="session-duration">Let’s spend the next 10–15 minutes planning today with intention.</p>
-          <button type="button" className="gold-button" onClick={() => setStage('mind')}>
-            Begin Session <IconArrowRight size={18} />
-          </button>
         </section>
       )}
 
@@ -514,14 +525,11 @@ export default function Session() {
           <h1>What is occupying your thoughts today?</h1>
           <p>There are no right or wrong answers. Your coach will hold this context for the rest of the session.</p>
           <VoiceTextarea
-            rows={10}
+            rows={8}
             value={mindDump}
             onValueChange={setMindDump}
             placeholder="Ideas, pressure, excitement, decisions, frustrations—anything…"
           />
-          <button type="button" className="gold-button" disabled={!mindDump.trim() || thinking} onClick={finishMindDump}>
-            Continue <IconArrowRight size={18} />
-          </button>
         </section>
       )}
 
@@ -539,27 +547,12 @@ export default function Session() {
           )}
           <h1>{question}</h1>
           <VoiceTextarea
-            rows={8}
+            rows={6}
             value={answer}
             onValueChange={setAnswer}
             placeholder="Answer honestly and specifically…"
             autoFocus
           />
-          <div className="coaching-conversation-actions">
-            {stage === 'coaching' && deepCount(turns) >= MIN_DEEP_QUESTIONS && (
-              <button type="button" className="quiet-button" onClick={() => buildReflection()}>
-                Move to reflection
-              </button>
-            )}
-            <button
-              type="button"
-              className="gold-button"
-              disabled={!answer.trim() || thinking}
-              onClick={stage === 'review' ? submitReviewAnswer : submitDeepAnswer}
-            >
-              {thinking ? <IconLoader2 className="spin" size={18} /> : <>Answer <IconArrowRight size={18} /></>}
-            </button>
-          </div>
         </section>
       )}
 
@@ -577,9 +570,6 @@ export default function Session() {
                 ))}
               </div>
               <aside>{reflection.explanation}</aside>
-              <button type="button" className="gold-button" onClick={prepareStrategy}>
-                Build today’s strategy <IconArrowRight size={18} />
-              </button>
             </>
           )}
         </section>
@@ -604,9 +594,6 @@ export default function Session() {
           </ol>
           <div>{(strategy.rules || []).map((rule) => <span key={rule}><IconCheck size={14} />{rule}</span>)}</div>
           <p className="strategy-adjustment">Tap the strategy headline to adjust it before accepting.</p>
-          <button type="button" className="gold-button" onClick={prepareTasks}>
-            Accept strategy <IconArrowRight size={18} />
-          </button>
         </section>
       )}
 
@@ -617,40 +604,82 @@ export default function Session() {
           {thinking ? (
             <div className="session-thinking"><IconLoader2 className="spin" /><p>Building the task plan…</p></div>
           ) : (
+            <div className="generated-task-list">
+              {taskPlan.map((task, index) => (
+                <article key={`${task.content}-${index}`}>
+                  <span className={`task-action-badge is-${task.action || (task.taskId ? 'reschedule' : 'create')}`}>
+                    {task.action === 'reschedule' || task.taskId ? 'Reschedule from backlog' : 'Create new'}
+                  </span>
+                  <input
+                    className="task-title-input"
+                    value={task.content}
+                    onChange={(event) => updateTask(index, { content: event.target.value })}
+                  />
+                  <div>
+                    <label>Time<input type="time" value={task.dueTime || ''} onChange={(event) => updateTask(index, { dueTime: event.target.value })} /></label>
+                    <label>Minutes<input type="number" value={task.estimatedMinutes || 30} onChange={(event) => updateTask(index, { estimatedMinutes: event.target.value })} /></label>
+                    <label>SHELF<select value={task.shelfArea || 'F'} onChange={(event) => updateTask(index, { shelfArea: event.target.value })}>
+                      <option value="S">Spirit</option><option value="H">Health</option><option value="E">Enjoyment</option><option value="L">Love</option><option value="F">Finance</option>
+                    </select></label>
+                    <label>Priority<select value={task.priority || 1} onChange={(event) => updateTask(index, { priority: Number(event.target.value) })}>
+                      <option value="1">Normal</option><option value="2">Medium</option><option value="3">High</option><option value="4">Urgent</option>
+                    </select></label>
+                  </div>
+                  <p>{task.reason}</p>
+                  <button type="button" onClick={() => setTaskPlan((items) => items.filter((_, itemIndex) => itemIndex !== index))}>Remove</button>
+                </article>
+              ))}
+              {!taskPlan.length && <p className="quiet-empty">The strategy does not require another Todoist task.</p>}
+            </div>
+          )}
+        </section>
+      )}
+
+      {showDock && (
+        <ActionDock>
+          {stage === 'welcome' && (
+            <button type="button" className="gold-button" onClick={() => setStage('mind')}>
+              Begin Session <IconArrowRight size={18} />
+            </button>
+          )}
+          {stage === 'mind' && (
+            <button type="button" className="gold-button" disabled={!mindDump.trim() || thinking} onClick={finishMindDump}>
+              Continue <IconArrowRight size={18} />
+            </button>
+          )}
+          {(stage === 'review' || stage === 'coaching') && (
             <>
-              <div className="generated-task-list">
-                {taskPlan.map((task, index) => (
-                  <article key={`${task.content}-${index}`}>
-                    <span className={`task-action-badge is-${task.action || (task.taskId ? 'reschedule' : 'create')}`}>
-                      {task.action === 'reschedule' || task.taskId ? 'Reschedule from backlog' : 'Create new'}
-                    </span>
-                    <input
-                      className="task-title-input"
-                      value={task.content}
-                      onChange={(event) => updateTask(index, { content: event.target.value })}
-                    />
-                    <div>
-                      <label>Time<input type="time" value={task.dueTime || ''} onChange={(event) => updateTask(index, { dueTime: event.target.value })} /></label>
-                      <label>Minutes<input type="number" value={task.estimatedMinutes || 30} onChange={(event) => updateTask(index, { estimatedMinutes: event.target.value })} /></label>
-                      <label>SHELF<select value={task.shelfArea || 'F'} onChange={(event) => updateTask(index, { shelfArea: event.target.value })}>
-                        <option value="S">Spirit</option><option value="H">Health</option><option value="E">Enjoyment</option><option value="L">Love</option><option value="F">Finance</option>
-                      </select></label>
-                      <label>Priority<select value={task.priority || 1} onChange={(event) => updateTask(index, { priority: Number(event.target.value) })}>
-                        <option value="1">Normal</option><option value="2">Medium</option><option value="3">High</option><option value="4">Urgent</option>
-                      </select></label>
-                    </div>
-                    <p>{task.reason}</p>
-                    <button type="button" onClick={() => setTaskPlan((items) => items.filter((_, itemIndex) => itemIndex !== index))}>Remove</button>
-                  </article>
-                ))}
-                {!taskPlan.length && <p className="quiet-empty">The strategy does not require another Todoist task.</p>}
-              </div>
-              <button type="button" className="gold-button" onClick={syncTasksAndGenerateWorkbook}>
-                Sync tasks & generate workbook <IconArrowRight size={18} />
+              {stage === 'coaching' && deepCount(turns) >= MIN_DEEP_QUESTIONS && (
+                <button type="button" className="quiet-button" onClick={() => buildReflection()}>
+                  Reflect
+                </button>
+              )}
+              <button
+                type="button"
+                className="gold-button"
+                disabled={!answer.trim() || thinking}
+                onClick={stage === 'review' ? submitReviewAnswer : submitDeepAnswer}
+              >
+                {thinking ? <IconLoader2 className="spin" size={18} /> : <>Answer <IconArrowRight size={18} /></>}
               </button>
             </>
           )}
-        </section>
+          {stage === 'reflection' && reflection && !thinking && (
+            <button type="button" className="gold-button" onClick={prepareStrategy}>
+              Build today’s strategy <IconArrowRight size={18} />
+            </button>
+          )}
+          {stage === 'strategy' && strategy && (
+            <button type="button" className="gold-button" onClick={prepareTasks}>
+              Accept strategy <IconArrowRight size={18} />
+            </button>
+          )}
+          {stage === 'tasks' && !thinking && (
+            <button type="button" className="gold-button" onClick={syncTasksAndGenerateWorkbook}>
+              Sync & generate workbook <IconArrowRight size={18} />
+            </button>
+          )}
+        </ActionDock>
       )}
     </div>
   );
