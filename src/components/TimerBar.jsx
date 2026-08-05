@@ -11,7 +11,7 @@ function formatElapsed(seconds) {
   return [h, m, s].map((n) => String(n).padStart(2, '0')).join(':');
 }
 
-export default function TimerBar() {
+export default function TimerBar({ actions = null }) {
   const { settings } = useApp();
   const [entry, setEntry] = useState(null);
   const [elapsed, setElapsed] = useState(0);
@@ -76,71 +76,74 @@ export default function TimerBar() {
       className="timer-bar"
       style={{ borderColor: 'var(--ink-line)', background: 'var(--ink-raised)' }}
     >
-      <div className="timer-bar-inner">
-        <span
-          className="timer-dot"
-          style={{ background: barColor, boxShadow: entry ? `0 0 0 3px ${barColor}33` : 'none' }}
-          aria-hidden
-        />
-        {!configured ? (
-          <span className="timer-description" style={{ color: 'var(--paper-dim)' }}>
-            Connect Toggl in Settings to start the running timer.
-          </span>
-        ) : (
-          <>
-            <span className="timer-clock">
-              {formatElapsed(elapsed)}
-            </span>
+      <div className={`timer-bar-inner${actions ? ' has-actions' : ''}`}>
+        <div className="timer-bar-main">
+          <span
+            className="timer-dot"
+            style={{ background: barColor, boxShadow: entry ? `0 0 0 3px ${barColor}33` : 'none' }}
+            aria-hidden
+          />
+          {!configured ? (
             <span className="timer-description" style={{ color: 'var(--paper-dim)' }}>
-              {entry ? entry.description || '(unlabeled)' : error || 'Nothing running — label to start'}
+              Connect Toggl in Settings to start the running timer.
             </span>
-            {!labelOpen ? (
-              <button
-                className="timer-label-trigger focus-ring"
-                style={{ background: 'var(--ink-line)', color: 'var(--paper)' }}
-                onClick={() => setLabelOpen(true)}
-              >
-                Label time
-              </button>
-            ) : (
-              <form onSubmit={submitLabel} className="timer-label-form">
-                <select
-                  value={area}
-                  onChange={(e) => setArea(e.target.value)}
-                  className="focus-ring"
-                  style={{ background: 'var(--ink)', border: '1px solid var(--ink-line)', color: 'var(--paper)' }}
-                >
-                  {SHELF_AREAS.map((a) => (
-                    <option key={a.code} value={a.code}>{a.label}</option>
-                  ))}
-                </select>
-                <input
-                  autoFocus
-                  value={label}
-                  onChange={(e) => setLabel(e.target.value)}
-                  placeholder="what are you doing?"
-                  className="focus-ring"
-                  style={{ background: 'var(--ink)', border: '1px solid var(--ink-line)', color: 'var(--paper)' }}
-                />
+          ) : (
+            <>
+              <span className="timer-clock">
+                {formatElapsed(elapsed)}
+              </span>
+              <span className="timer-description" style={{ color: 'var(--paper-dim)' }}>
+                {entry ? entry.description || '(unlabeled)' : error || 'Nothing running — label to start'}
+              </span>
+              {!labelOpen ? (
                 <button
-                  type="submit"
-                  className="timer-go focus-ring"
-                  style={{ background: barColor, color: 'var(--ink)' }}
+                  className="timer-label-trigger focus-ring"
+                  style={{ background: 'var(--ink-line)', color: 'var(--paper)' }}
+                  onClick={() => setLabelOpen(true)}
                 >
-                  Go
+                  Label
                 </button>
-                <button
-                  type="button"
-                  className="timer-cancel focus-ring"
-                  onClick={() => setLabelOpen(false)}
-                  aria-label="Cancel labeling"
-                >
-                  <IconX size={18} />
-                </button>
-              </form>
-            )}
-          </>
-        )}
+              ) : (
+                <form onSubmit={submitLabel} className="timer-label-form">
+                  <select
+                    value={area}
+                    onChange={(e) => setArea(e.target.value)}
+                    className="focus-ring"
+                    style={{ background: 'var(--ink)', border: '1px solid var(--ink-line)', color: 'var(--paper)' }}
+                  >
+                    {SHELF_AREAS.map((a) => (
+                      <option key={a.code} value={a.code}>{a.label}</option>
+                    ))}
+                  </select>
+                  <input
+                    autoFocus
+                    value={label}
+                    onChange={(e) => setLabel(e.target.value)}
+                    placeholder="what are you doing?"
+                    className="focus-ring"
+                    style={{ background: 'var(--ink)', border: '1px solid var(--ink-line)', color: 'var(--paper)' }}
+                  />
+                  <button
+                    type="submit"
+                    className="timer-go focus-ring"
+                    style={{ background: barColor, color: 'var(--ink)' }}
+                  >
+                    Go
+                  </button>
+                  <button
+                    type="button"
+                    className="timer-cancel focus-ring"
+                    onClick={() => setLabelOpen(false)}
+                    aria-label="Cancel labeling"
+                  >
+                    <IconX size={18} />
+                  </button>
+                </form>
+              )}
+            </>
+          )}
+        </div>
+        {actions}
       </div>
     </div>
   );

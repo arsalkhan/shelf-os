@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { BrowserRouter, Navigate, Routes, Route } from 'react-router-dom';
 import { AppProvider, useApp } from './context/AppContext';
-import Sidebar, { BottomNav } from './components/Sidebar';
+import { UtilityChrome, BottomNav } from './components/Sidebar';
 import TimerBar from './components/TimerBar';
 import LoginScreen from './components/LoginScreen';
 import Session from './pages/Session';
@@ -44,9 +44,8 @@ function Shell() {
 
   return (
     <div className="app-shell">
-      <Sidebar />
       <main className="app-content">
-        <TimerBar />
+        <TimerBar actions={<UtilityChrome />} />
         <Routes>
           <Route path="/" element={<Session />} />
           <Route path="/calendar" element={<Calendar />} />

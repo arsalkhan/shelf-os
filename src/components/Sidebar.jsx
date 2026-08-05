@@ -19,7 +19,7 @@ const PRIMARY_NAV = [
   { to: '/progress', label: 'Progress', icon: IconChartDots3 },
 ];
 
-export default function Sidebar() {
+export function UtilityChrome() {
   const { logout } = useApp();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
@@ -38,7 +38,7 @@ export default function Sidebar() {
           aria-label="Notifications"
           aria-expanded={notificationsOpen}
         >
-          <IconBell size={19} stroke={1.7} />
+          <IconBell size={17} stroke={1.7} />
           <span aria-hidden />
         </button>
         <button
@@ -52,7 +52,7 @@ export default function Sidebar() {
           aria-haspopup="menu"
           aria-expanded={menuOpen}
         >
-          <IconDots size={21} stroke={1.9} />
+          <IconDots size={18} stroke={1.9} />
         </button>
       </div>
 

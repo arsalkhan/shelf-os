@@ -79,14 +79,21 @@ h1, h2, h3, .font-display { font-family: var(--font-display); font-weight: 600; 
 }
 
 .timer-bar-inner {
-  display: grid;
+  display: flex;
   width: min(100%, 64rem);
-  min-height: 49px;
-  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  min-height: 52px;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   margin: 0 auto;
-  padding: 7px 52px 7px 14px;
+  padding: 6px 12px;
+}
+
+.timer-bar-main {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 8px;
 }
 
 .timer-dot {
@@ -124,8 +131,8 @@ h1, h2, h3, .font-display { font-family: var(--font-display); font-weight: 600; 
 .timer-label-form {
   display: grid;
   min-width: 0;
-  grid-column: 1 / -1;
-  grid-template-columns: minmax(82px, .7fr) minmax(0, 1.5fr) auto auto;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(72px, .7fr) minmax(0, 1.5fr) auto auto;
   gap: 7px;
 }
 
@@ -2037,7 +2044,7 @@ h1, h2, h3, .font-display { font-family: var(--font-display); font-weight: 600; 
   }
 
   .timer-bar-inner {
-    padding-right: 50px;
+    padding-right: 12px;
   }
 
   .timer-label-form select,
