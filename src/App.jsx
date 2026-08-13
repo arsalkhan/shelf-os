@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { BrowserRouter, Navigate, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Navigate, Routes, Route, useParams } from 'react-router-dom';
 import { AppProvider, useApp } from './context/AppContext';
 import { UtilityChrome, BottomNav } from './components/Sidebar';
 import TimerBar from './components/TimerBar';
@@ -50,8 +50,8 @@ function Shell() {
           <Route path="/" element={<Session />} />
           <Route path="/calendar" element={<Calendar />} />
           <Route path="/progress" element={<Progress />} />
-          <Route path="/visualize" element={<Navigate to="/progress" replace />} />
-          <Route path="/visualize/:goalId" element={<Navigate to="/progress" replace />} />
+          <Route path="/visualize" element={<LegacyVisualizationRedirect />} />
+          <Route path="/visualize/:goalId" element={<LegacyVisualizationRedirect />} />
           <Route path="/persona" element={<Persona />} />
           <Route path="/tasks" element={<Tasks />} />
           <Route path="/journal" element={<Navigate to="/" replace />} />
@@ -62,6 +62,14 @@ function Shell() {
       <BottomNav />
     </div>
   );
+}
+
+function LegacyVisualizationRedirect() {
+  const { goalId } = useParams();
+  const target = goalId
+    ? `/progress?view=future&goalId=${encodeURIComponent(goalId)}`
+    : '/progress?view=future';
+  return <Navigate to={target} replace />;
 }
 
 export default function App() {

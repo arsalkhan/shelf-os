@@ -11,7 +11,7 @@ import {
   IconX,
 } from '@tabler/icons-react';
 import { useApp } from '../context/AppContext';
-import { savePersona } from '../lib/data';
+import { getMemoryCandidates, reviewMemoryCandidate, savePersona } from '../lib/data';
 import { ensurePersonaGoals } from '../lib/personaGoals';
 
 const MEMORY_SECTIONS = ['Mission', 'Vision', 'Values', 'Goals', 'Habits', 'Health', 'Projects', 'People', 'Beliefs', 'Preferences', 'Coach Notes', 'Patterns'];
@@ -67,14 +67,21 @@ export default function Persona() {
   const [editing, setEditing] = useState(null);
   const [saveState, setSaveState] = useState('');
   const [loading, setLoading] = useState(true);
+  const [candidates, setCandidates] = useState([]);
 
   useEffect(() => {
     if (!uid) return;
     let active = true;
     (async () => {
       try {
-        const persona = await ensurePersonaGoals(uid);
-        if (active) setColumns(normalizePersona(persona));
+        const [persona, pending] = await Promise.all([
+          ensurePersonaGoals(uid),
+          getMemoryCandidates(uid).catch(() => []),
+        ]);
+        if (active) {
+          setColumns(normalizePersona(persona));
+          setCandidates(pending.filter((item) => item.status === 'pending'));
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -150,6 +157,17 @@ export default function Persona() {
 
   const memoryCount = useMemo(() => columns.reduce((count, column) => count + column.cards.length, 0), [columns]);
 
+  async function reviewCandidate(candidate, action) {
+    setSaveState('saving');
+    try {
+      await reviewMemoryCandidate(candidate.id, action, candidate.content);
+      setCandidates((items) => items.filter((item) => item.id !== candidate.id));
+      setSaveState('saved');
+    } catch {
+      setSaveState('error');
+    }
+  }
+
   if (loading) return <div className="experience-loading"><span /><p>Opening coach memory…</p></div>;
 
   return (
@@ -168,6 +186,32 @@ export default function Persona() {
         <IconSparkles size={18} />
         <p>The coach uses these memories to prepare each daily session. You are always in control of what is remembered.</p>
       </section>
+
+      {!!candidates.length && (
+        <section className="memory-section is-open">
+          <div className="memory-section-header">
+            <span><i />Coach review queue</span>
+            <small>{candidates.length}</small>
+          </div>
+          <div className="memory-section-body">
+            {candidates.map((candidate) => (
+              <article className="memory-card" key={candidate.id}>
+                <div className="coach-managed-memory">
+                  <div>
+                    <strong>{candidate.type.replaceAll('_', ' ')}</strong>
+                    <p>{candidate.content}</p>
+                    <small>{candidate.sourceType} · {candidate.sourceDate} · {Math.round((candidate.confidence || 0) * 100)}% confidence</small>
+                  </div>
+                  <span>
+                    <button type="button" onClick={() => reviewCandidate(candidate, 'reject')}>Dismiss</button>
+                    <button type="button" onClick={() => reviewCandidate(candidate, 'approve')}>Remember</button>
+                  </span>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
 
       <div className="memory-sections">
         {columns.map((column) => {

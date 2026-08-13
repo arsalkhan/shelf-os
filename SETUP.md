@@ -134,6 +134,11 @@ Push this to a **private** GitHub repo, then in Netlify:
 6. Confirm the `midnight` function appears with a Scheduled badge. Its
    `0 19 * * *` UTC schedule is midnight in Asia/Karachi.
 
+The current-day journal, workbook, dream log, weekly focus, and memory review
+flows use authenticated Netlify Functions. They require
+`FIREBASE_SERVICE_ACCOUNT_JSON` locally and in production; direct browser
+writes to those protected Firestore collections are intentionally denied.
+
 No GitHub? Drag-and-drop works too: run `npm run build` locally, then drag
 the `dist` folder into Netlify's "Deploys" tab — but note Netlify Functions
 need the CLI (`netlify deploy`) or a repo-based deploy to pick up
@@ -169,3 +174,20 @@ need the CLI (`netlify deploy`) or a repo-based deploy to pick up
 
 Health signals support behavioral coaching only; SHELF does not diagnose or
 recommend medical treatment.
+
+## Verification
+
+Run before deployment:
+
+```bash
+npm run lint
+npm test
+npm run test:rules
+npm run build
+```
+
+Then smoke-test the real integrations: complete one Session, confirm backlog
+reschedules occur before new Todoist tasks, edit the generated Workbook, review
+a memory candidate in Persona, override the weekly focus in Progress, and check
+that the previous day's Session and Workbook reject writes after Karachi
+midnight. A mocked test does not replace this real-integration check.

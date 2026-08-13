@@ -37,14 +37,10 @@ import {
 } from '../lib/data';
 import { ensurePersonaGoals } from '../lib/personaGoals';
 import { getRangeEntries } from '../lib/toggl';
-import { askCoach } from '../lib/coach';
-import { buildCoachPrompt } from '../lib/coachPrompt';
 import futureHorizon from '../assets/future-horizon.webp';
 
 const CACHE_VERSION = 1;
-const COACH_CACHE_DAYS = 7;
 const visualizationMemory = new Map();
-const projectionRequests = new Map();
 
 const TIMEFRAMES = [
   { id: 'week', label: 'Week', days: 7, minWeeks: 0 },
@@ -271,81 +267,6 @@ function mergeDailyMetrics(projection, fallback) {
   };
 }
 
-function parseProjection(text, goals, fallback) {
-  const clean = String(text || '').replace(/```(?:json)?|```/gi, '').trim();
-  const start = clean.indexOf('{');
-  const end = clean.lastIndexOf('}');
-  if (start < 0 || end <= start) return fallback;
-  try {
-    const parsed = JSON.parse(clean.slice(start, end + 1));
-    const byId = new Map((parsed.goals || []).map((goal) => [String(goal.id), goal]));
-    return {
-      futureYou: { ...fallback.futureYou, ...(parsed.futureYou || {}) },
-      goals: goals.map((goal) => {
-        const base = fallback.goals.find((item) => item.id === goal.id);
-        const generated = byId.get(goal.id) || {};
-        return {
-          ...base,
-          ...generated,
-          id: goal.id,
-          progress: generated.progress !== null && generated.progress !== undefined
-            && Number.isFinite(Number(generated.progress))
-            ? Math.min(100, Number(generated.progress))
-            : base.progress,
-          confidence: generated.confidence !== null && generated.confidence !== undefined
-            && Number.isFinite(Number(generated.confidence))
-            ? Math.min(100, Number(generated.confidence))
-            : base.confidence,
-          currentMetrics: base.currentMetrics,
-          journey: Array.isArray(generated.journey) ? generated.journey.slice(0, 8) : base.journey,
-          milestones: Array.isArray(generated.milestones) ? generated.milestones.slice(0, 8) : base.milestones,
-        };
-      }),
-      coachObservation: String(parsed.coachObservation || fallback.coachObservation),
-    };
-  } catch {
-    return fallback;
-  }
-}
-
-function prepareProjection(uid, timeframe, goals, signals, period, fallback) {
-  const key = `${uid}:${timeframe.id}:${fingerprintGoals(goals)}:${format(new Date(), 'yyyy-MM-dd')}`;
-  if (projectionRequests.has(key)) return projectionRequests.get(key);
-  const evidence = {
-    timeframe: timeframe.label,
-    historicalWindow: period.range,
-    futureWindow: { start: period.range.futureStart, end: period.range.futureEnd },
-    evidenceCoverage: signals.coverage,
-    goals: goals.map((goal) => ({
-      id: goal.id,
-      title: goal.title,
-      smartDefinition: goal.summary,
-      shelfCategories: goal.categories.map((area) => area.title),
-    })),
-    signals,
-  };
-  const prompt = buildCoachPrompt(
-    `Create an evidence-bound ${timeframe.label} progress visualization.
-Analyze the supplied historical window and project the equivalent future window.
-Visualize only supplied long-term Goals. Tasks and time logs are evidence signals, never outcomes.
-Never invent metrics, percentages, dates, recurrence, completed milestones, or causal claims.
-When evidence is insufficient, use null and state exactly what is missing.
-Return strict JSON only:
-{"futureYou":{"projectedDate":string|null,"confidence":number|null,"outcomes":[string],"assessment":"short evidence paragraph"},"goals":[{"id":"exact supplied id","progress":number|null,"estimatedCompletion":string|null,"confidence":number|null,"assessment":"evidence-based","recommendation":"specific change","journey":["Today","milestone","goal"],"milestones":["..."]}],"coachObservation":"objective cross-SHELF observation"}`,
-    evidence,
-    6200
-  );
-  const request = askCoach(
-    prompt,
-    [{ role: 'user', text: 'Create the requested visualization. Return JSON only.' }],
-    { maxOutputTokens: 1600 }
-  )
-    .then((text) => parseProjection(text, goals, fallback))
-    .finally(() => projectionRequests.delete(key));
-  projectionRequests.set(key, request);
-  return request;
-}
-
 function emptyEvidenceDay(date) {
   return {
     date,
@@ -483,10 +404,6 @@ function isMetricsFresh(record) {
   return record?.metricsUpdatedAt?.slice(0, 10) === format(new Date(), 'yyyy-MM-dd');
 }
 
-function isCoachFresh(record) {
-  return recordTime(record, 'coachExpiresAt') > Date.now();
-}
-
 function freshnessLabel(value, fallback) {
   if (!value) return fallback;
   const date = new Date(value);
@@ -552,7 +469,7 @@ function TimeframeStrip({
           <IconCloudCheck size={13} />
           <p>
             <span>Metrics {freshnessLabel(metricsUpdatedAt, 'preparing')}</span>
-            <small>Coach {freshnessLabel(coachGeneratedAt, 'preparing')}</small>
+            <small>Deterministic projection · {freshnessLabel(coachGeneratedAt || metricsUpdatedAt, 'preparing')}</small>
           </p>
         </div>
       </div>
@@ -563,9 +480,10 @@ function TimeframeStrip({
 
 export default function Visualize() {
   const { uid, settings } = useApp();
-  const { goalId } = useParams();
+  const { goalId: routeGoalId } = useParams();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const goalId = routeGoalId || searchParams.get('goalId');
   const timeframe = timeframeById(searchParams.get('range'));
   const period = useMemo(() => ({ label: timeframe.label, range: rangeFor(timeframe) }), [timeframe]);
   const [goals, setGoals] = useState([]);
@@ -637,9 +555,8 @@ export default function Visualize() {
       const goalFingerprint = fingerprintGoals(currentGoals);
       const goalsChanged = goalFingerprint !== baseRecord?.goalFingerprint;
       const metricsFresh = isMetricsFresh(baseRecord);
-      const coachFresh = isCoachFresh(baseRecord) && !goalsChanged;
 
-      if (baseRecord && metricsFresh && coachFresh) return;
+      if (baseRecord && metricsFresh && !goalsChanged) return;
       setRefreshing(Boolean(baseRecord));
 
       const evidenceStart = format(subYears(new Date(), 10), 'yyyy-MM-dd');
@@ -728,38 +645,7 @@ export default function Visualize() {
       await persistRecord(metricsRecord).catch(() => {});
       if (!active) return;
 
-      if (!currentGoals.length) {
-        setRefreshing(false);
-        return;
-      }
-
-      if (coachFresh) {
-        setRefreshing(false);
-        return;
-      }
-
-      try {
-        const coachedProjection = await prepareProjection(
-          uid,
-          timeframe,
-          currentGoals,
-          nextSignals,
-          period,
-          fallback
-        );
-        if (!active) return;
-        const generatedAt = new Date();
-        await persistRecord({
-          ...metricsRecord,
-          projection: coachedProjection,
-          coachGeneratedAt: generatedAt.toISOString(),
-          coachExpiresAt: addDays(generatedAt, COACH_CACHE_DAYS).toISOString(),
-        });
-      } catch {
-        if (active) setCacheError('Saved evidence is visible. Coach analysis will retry later.');
-      } finally {
-        if (active) setRefreshing(false);
-      }
+      setRefreshing(false);
     }
 
     load().catch(() => {
@@ -874,7 +760,7 @@ export default function Visualize() {
         <button
           type="button"
           className="goal-detail-back"
-          onClick={() => navigate(`/visualize?range=${timeframe.id}`)}
+          onClick={() => navigate(`/progress?view=future&range=${timeframe.id}`)}
         >
           <IconArrowLeft size={17} /> All Goals
         </button>
@@ -986,11 +872,11 @@ export default function Visualize() {
                           key={goal.id}
                           role="button"
                           tabIndex={0}
-                          onClick={() => navigate(`/visualize/${encodeURIComponent(goal.id)}?range=${timeframe.id}`)}
+                          onClick={() => navigate(`/progress?view=future&goalId=${encodeURIComponent(goal.id)}&range=${timeframe.id}`)}
                           onKeyDown={(event) => {
                             if (event.key === 'Enter' || event.key === ' ') {
                               event.preventDefault();
-                              navigate(`/visualize/${encodeURIComponent(goal.id)}?range=${timeframe.id}`);
+                              navigate(`/progress?view=future&goalId=${encodeURIComponent(goal.id)}&range=${timeframe.id}`);
                             }
                           }}
                         >

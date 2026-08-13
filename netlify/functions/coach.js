@@ -2,6 +2,11 @@
 // Set GEMINI_API_KEY in Netlify's env vars. Uses Gemini's free tier.
 // https://ai.google.dev/gemini-api/docs
 import { requireOwner } from './_auth.js';
+import {
+  cachedGeminiResult,
+  reserveGeminiRequest,
+  storeGeminiResult,
+} from './_geminiBudget.js';
 
 const MODELS = ['gemini-3.5-flash', 'gemini-2.5-flash'];
 // A newly introduced model can return 400 when a generation option is not
@@ -18,7 +23,22 @@ export async function handler(event) {
     return { statusCode: 500, body: JSON.stringify({ error: 'GEMINI_API_KEY not set in Netlify env vars' }) };
   }
 
-  const { systemPrompt, messages, maxOutputTokens } = JSON.parse(event.body || '{}');
+  const {
+    systemPrompt,
+    messages,
+    maxOutputTokens,
+    responseFormat = 'text',
+    operationType = 'coach-turn',
+    operationId = '',
+  } = JSON.parse(event.body || '{}');
+  const uid = process.env.ALLOWED_USER_UID;
+  const allowedOperations = new Set(['coach-turn', 'structured-session', 'workbook', 'memory']);
+  if (!allowedOperations.has(operationType)) {
+    return { statusCode: 400, body: JSON.stringify({ error: 'Unsupported Coach operation' }) };
+  }
+  const safeOperationId = operationId || `${operationType}:${Date.now()}`;
+  const cached = await cachedGeminiResult(uid, safeOperationId).catch(() => null);
+  if (cached) return { statusCode: 200, body: JSON.stringify({ text: cached, cached: true }) };
   // messages: [{ role: 'user'|'model', text: '...' }, ...]
 
   const recentMessages = (messages || []).slice(-8);
@@ -36,12 +56,14 @@ export async function handler(event) {
       generationConfig: {
         maxOutputTokens: Math.max(100, Math.min(Number(maxOutputTokens) || 500, 1600)),
         temperature: 0.6,
+        ...(responseFormat === 'json' ? { responseMimeType: 'application/json' } : {}),
       },
     });
 
     let res;
     let data;
     for (const [index, model] of MODELS.entries()) {
+      await reserveGeminiRequest(uid, safeOperationId);
       res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`,
         {
@@ -66,8 +88,12 @@ export async function handler(event) {
     }
 
     const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text).join('') || '';
+    await storeGeminiResult(uid, safeOperationId, text).catch(() => {});
     return { statusCode: 200, body: JSON.stringify({ text }) };
   } catch (err) {
-    return { statusCode: 500, body: JSON.stringify({ error: err.message }) };
+    return {
+      statusCode: err.code === 'GEMINI_DAILY_BUDGET' ? 429 : 500,
+      body: JSON.stringify({ error: err.message, code: err.code || 'COACH_ERROR' }),
+    };
   }
 }

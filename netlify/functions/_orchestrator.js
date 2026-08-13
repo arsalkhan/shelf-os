@@ -8,6 +8,24 @@ import {
   togglEvidence,
 } from './_serverConnectors.js';
 import { sortGoalsByFocus } from '../../src/lib/goalPriority.js';
+import {
+  BRIEF_SCHEMA_VERSION,
+  EVIDENCE_SCHEMA_VERSION,
+  asText,
+  assertCompactDocument,
+  normalizeQuestion,
+  validEvidenceRefs,
+  validateMemoryCandidate,
+} from '../../src/lib/contracts.js';
+import { selectWeeklyFocus, weekBounds } from '../../src/lib/weeklyFocus.js';
+import {
+  buildEvidenceRegistry,
+  classifyTodoistBacklog,
+  compactTask,
+  recurringDreamThemes,
+  summarizeWorkbook,
+} from './_evidenceAnalysis.js';
+import { reserveGeminiRequest } from './_geminiBudget.js';
 
 const MODELS = ['gemini-3.5-flash', 'gemini-2.5-flash'];
 
@@ -125,7 +143,41 @@ function timeSummary(entries) {
   };
 }
 
-export function goalMetrics(goal, snapshots) {
+function normalizePreparedCoach(value, fallback, evidence) {
+  const observations = (Array.isArray(value?.observations) ? value.observations : [])
+    .map((item) => typeof item === 'string' ? { text: item, evidenceRefs: [] } : item)
+    .map((item) => ({
+      text: asText(item?.text, 500),
+      evidenceRefs: validEvidenceRefs(item?.evidenceRefs, evidence.registry),
+    }))
+    .filter((item) => item.text && item.evidenceRefs.length)
+    .slice(0, 6);
+  const questions = (items) => (Array.isArray(items) ? items : [])
+    .map((item) => normalizeQuestion(item))
+    .map((item) => item ? { ...item, evidenceRefs: validEvidenceRefs(item.evidenceRefs, evidence.registry) } : null)
+    .filter((item) => item?.question && item.evidenceRefs.length && item.potentialImpact)
+    .slice(0, 4);
+  return {
+    ...fallback,
+    ...value,
+    welcome: asText(value?.welcome || fallback.welcome, 500),
+    observations: observations.length ? observations : fallback.observations,
+    openingQuestions: questions(value?.openingQuestions).length
+      ? questions(value.openingQuestions) : fallback.openingQuestions,
+    workbookReview: questions(value?.workbookReview),
+    themes: (value?.themes || []).map((item) => asText(item, 220)).filter(Boolean).slice(0, 8),
+    mindDumpThemes: (value?.mindDumpThemes || []).map((item) => asText(item, 220)).filter(Boolean).slice(0, 8),
+    dreamThemes: (value?.dreamThemes || []).map((item) => asText(item, 220)).filter(Boolean).slice(0, 8),
+    mindDumpCandidates: (value?.mindDumpCandidates || [])
+      .map((item) => validateMemoryCandidate(item, {
+        sourceType: 'mind_dump', sourceId: `journal:${evidence.date}`, sourceDate: evidence.date,
+      }))
+      .filter(Boolean)
+      .slice(0, 12),
+  };
+}
+
+export function goalMetrics(goal, snapshots, asOfDate = karachiDate()) {
   const numeric = [goal.baseline, goal.current, goal.target]
     .every((value) => Number.isFinite(Number(value)));
   const milestones = goal.milestones || [];
@@ -143,9 +195,11 @@ export function goalMetrics(goal, snapshots) {
   const dated = snapshots
     .filter((snapshot) => Number.isFinite(snapshot.progress))
     .sort((a, b) => a.date.localeCompare(b.date));
-  const recent = dated.filter((snapshot) => (
-    Date.now() - new Date(`${snapshot.date}T00:00:00Z`).getTime() <= 28 * 86400000
-  ));
+  const asOf = new Date(`${asOfDate}T12:00:00Z`).getTime();
+  const recent = dated.filter((snapshot) => {
+    const age = asOf - new Date(`${snapshot.date}T12:00:00Z`).getTime();
+    return age >= 0 && age <= 28 * 86400000;
+  });
   const activeDays = recent.length > 1
     ? Math.max(1, (new Date(recent.at(-1).date) - new Date(recent[0].date)) / 86400000)
     : 0;
@@ -154,7 +208,7 @@ export function goalMetrics(goal, snapshots) {
     : null;
   let predictedFinish = null;
   if (dated.length >= 2 && activeDays >= 14 && velocity > 0 && Number.isFinite(progress)) {
-    predictedFinish = shiftDate(karachiDate(), Math.max(0, Math.ceil((1 - progress) / velocity)));
+    predictedFinish = shiftDate(asOfDate, Math.max(0, Math.ceil((1 - progress) / velocity)));
   }
   return {
     progress: Number.isFinite(progress) ? Math.max(0, Math.min(1, progress)) : null,
@@ -164,7 +218,8 @@ export function goalMetrics(goal, snapshots) {
   };
 }
 
-async function prepareWithGemini(evidence, outputs) {
+async function prepareWithGemini(evidence, outputs, privateInputs = {}) {
+  const fallbackRef = evidence.registry?.[0]?.id || '';
   const fallback = {
     routing: {
       invoked: ['goal', 'habit', 'pattern', 'memory', 'prediction'],
@@ -172,13 +227,16 @@ async function prepareWithGemini(evidence, outputs) {
     },
     welcome: 'I reviewed yesterday’s progress and prepared today’s coaching session.',
     observations: [
-      `Yesterday recorded ${evidence.todoistSummary.completed} completed tasks from ${evidence.todoistSummary.total} scheduled.`,
-      `Toggl recorded ${evidence.togglSummary.minutes} minutes across ${evidence.togglSummary.entries} entries.`,
+      { text: `Yesterday recorded ${evidence.todoistSummary.completed} completed tasks from ${evidence.todoistSummary.total} scheduled.`, evidenceRefs: fallbackRef ? [fallbackRef] : [] },
+      { text: `Toggl recorded ${evidence.togglSummary.minutes} minutes across ${evidence.togglSummary.entries} entries.`, evidenceRefs: evidence.registry?.some((item) => item.id === 'toggl.total_minutes') ? ['toggl.total_minutes'] : [] },
     ],
     openingQuestions: [
-      'What most influenced the gap between yesterday’s plan and what actually happened?',
-      'Which decision from yesterday should be repeated or changed today?',
+      { question: fallbackRef ? 'What most influenced this result yesterday?' : 'What current decision would make today meaningfully different?', evidenceRefs: fallbackRef ? [fallbackRef] : [], potentialImpact: 'Identify one controllable change for today.', goalId: null },
     ],
+    workbookReview: [],
+    mindDumpCandidates: [],
+    mindDumpThemes: [],
+    dreamThemes: [],
     themes: [],
     strategySeed: 'Protect the highest-impact work before reactive work begins.',
   };
@@ -187,14 +245,18 @@ async function prepareWithGemini(evidence, outputs) {
   const prompt = `You are the SHELF Coach orchestrator preparing a once-daily guided coaching session.
 Use only supplied evidence. Do not diagnose, moralize, invent facts, or conduct the live session.
 Goal and Habit agents are mandatory. Route Pattern, Memory, Prediction, Weekly Review, and Monthly Review only when relevant.
+Every observation and important question must cite IDs that exist in EVIDENCE.registry. Never invent an ID.
+Extract durable mind-dump candidates conservatively. Treat dream connections only as hypotheses.
 Return JSON only:
-{"routing":{"invoked":["goal"],"reasons":["..."]},"welcome":"one sentence","observations":["..."],"openingQuestions":["..."],"themes":["..."],"strategySeed":"one sentence"}
+{"routing":{"invoked":["goal"],"reasons":["..."]},"welcome":"one sentence","observations":[{"text":"...","evidenceRefs":["..."]}],"openingQuestions":[{"question":"...","evidenceRefs":["..."],"potentialImpact":"...","goalId":null}],"workbookReview":[{"question":"...","evidenceRefs":["..."],"potentialImpact":"...","goalId":null}],"themes":["..."],"strategySeed":"one sentence","mindDumpCandidates":[{"type":"value|preference|concern|aspiration|belief|relationship|habit|goal|event","content":"...","confidence":0.0,"evidenceRefs":["..."]}],"mindDumpThemes":["..."],"dreamThemes":["..."]}
 
 EVIDENCE:
-${compact({ evidence, outputs }, 15000)}`;
+${compact({ evidence, outputs, privateInputs }, 15000)}`;
 
-  for (const model of MODELS) {
-    const response = await fetch(
+  try {
+    for (const model of MODELS) {
+      await reserveGeminiRequest(process.env.ALLOWED_USER_UID, `nightly:${evidence.date}:prepare`);
+      const response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`,
       {
         method: 'POST',
@@ -210,13 +272,14 @@ ${compact({ evidence, outputs }, 15000)}`;
         }),
       }
     );
-    const data = await response.json();
-    if (response.ok) {
-      const text = data?.candidates?.[0]?.content?.parts?.map((part) => part.text).join('');
-      return parseJson(text, fallback);
+      const data = await response.json();
+      if (response.ok) {
+        const text = data?.candidates?.[0]?.content?.parts?.map((part) => part.text).join('');
+        return normalizePreparedCoach(parseJson(text, fallback), fallback, evidence);
+      }
+      if (![400, 404, 429, 500, 502, 503, 504].includes(response.status)) break;
     }
-    if (![400, 404, 429, 500, 502, 503, 504].includes(response.status)) break;
-  }
+  } catch {}
   return fallback;
 }
 
@@ -248,7 +311,22 @@ export async function runDailyOrchestration({ closeDate, force = false } = {}) {
   await setRun(runRef, 'ingesting');
 
   const userRef = db.doc(`users/${uid}`);
-  const [journalSnap, workbookSnap, healthSnap, personaSnap, configSnap, goalsSnap, recentEvidenceSnap, credentialSnap] = await Promise.all([
+  const [
+    journalSnap,
+    workbookSnap,
+    healthSnap,
+    personaSnap,
+    configSnap,
+    goalsSnap,
+    recentEvidenceSnap,
+    credentialSnap,
+    memorySnap,
+    dreamSnap,
+    weeklyFocusSnap,
+    actionSnap,
+    dreamInsightSnap,
+    observedHabitSnapshots,
+  ] = await Promise.all([
     userRef.collection('journal').doc(observedDate).get(),
     userRef.collection('workbooks').doc(observedDate).get(),
     userRef.collection('healthDays').doc(observedDate).get(),
@@ -257,6 +335,12 @@ export async function runDailyOrchestration({ closeDate, force = false } = {}) {
     userRef.collection('goals').get(),
     userRef.collection('dailyEvidence').orderBy('date', 'desc').limit(30).get(),
     db.doc(`serverCredentials/${uid}/providers/google`).get(),
+    userRef.collection('memories').orderBy('updatedAt', 'desc').limit(12).get().catch(() => ({ docs: [] })),
+    userRef.collection('dreams').orderBy('date', 'desc').limit(30).get().catch(() => ({ docs: [] })),
+    userRef.collection('meta').doc('weeklyFocus').get(),
+    userRef.collection('actions').orderBy('updatedAt', 'desc').limit(100).get().catch(() => ({ docs: [] })),
+    userRef.collection('dreamInsights').orderBy('date', 'desc').limit(30).get().catch(() => ({ docs: [] })),
+    userRef.collection('habitSnapshots').where('date', '==', observedDate).get().catch(() => ({ docs: [] })),
   ]);
   const agentConfig = configSnap.data() || {};
   const [todoistResult, todoistBacklogResult, togglResult, calendarResult] = await Promise.allSettled([
@@ -282,29 +366,76 @@ export async function runDailyOrchestration({ closeDate, force = false } = {}) {
   const goals = personaGoals(persona, observedDate, storedGoals);
   const habits = personaHabits(persona, workbookSnap.data());
   const historicalEvidence = recentEvidenceSnap.docs.map((doc) => doc.data());
+  const compactTasks = tasks.slice(0, 40).map(compactTask);
+  const workbookSummary = summarizeWorkbook(workbookSnap.data());
+  const todoistAnalysis = classifyTodoistBacklog(
+    todoistBacklog,
+    historicalEvidence.slice(0, 14),
+    observedDate,
+    actionSnap.docs.map((doc) => doc.data())
+  );
+  const personaSummary = {
+    sections: (persona?.board?.columns || []).slice(0, 10).map((column) => ({
+      title: asText(column.title, 80),
+      items: (column.cards || []).slice(0, 5).map((card) => ({
+        id: String(card.id || ''), title: asText(card.title, 160), context: asText(card.content, 260),
+      })),
+    })),
+    recentMemories: memorySnap.docs.slice(0, 8).map((doc) => ({
+      id: doc.id, type: doc.data()?.type || 'memory', text: asText(doc.data()?.text || doc.data()?.content, 300),
+    })),
+  };
+  const latestDream = dreamSnap.docs.find((doc) => doc.data()?.date === observedDate)?.data() || null;
   const evidenceId = `daily-${observedDate}`;
-  const evidence = {
-    schemaVersion: 1,
+  let evidence = {
+    schemaVersion: EVIDENCE_SCHEMA_VERSION,
     id: evidenceId,
     date: observedDate,
+    timezone: 'Asia/Karachi',
+    status: 'finalized',
     immutable: true,
-    todoist: tasks,
+    todoistTasks: compactTasks,
     todoistSummary: taskSummary(tasks, observedDate),
-    todoistBacklog,
+    todoistAnalysis,
     todoistBacklogSummary: taskSummary(todoistBacklog, observedDate),
-    toggl: timeEntries,
     togglSummary: timeSummary(timeEntries),
-    calendar: calendarEvents,
-    health: healthSnap.data() || null,
-    journal: journalSnap.data() || null,
-    workbook: workbookSnap.data() || null,
-    goals,
+    calendarSummary: {
+      events: calendarEvents.length,
+      scheduledMinutes: Math.round(calendarEvents.reduce((sum, item) => {
+        const start = new Date(item.start?.dateTime || item.start?.date || 0);
+        const end = new Date(item.end?.dateTime || item.end?.date || 0);
+        return sum + Math.max(0, end - start) / 60000;
+      }, 0)),
+    },
+    healthSummary: healthSnap.exists ? healthSnap.data() : null,
+    workbookSummary,
+    sessionSummary: journalSnap.exists ? {
+      stage: journalSnap.data()?.stage || null,
+      complete: Boolean(journalSnap.data()?.complete),
+      turns: (journalSnap.data()?.coachingTurns || []).slice(0, 20).map((turn) => ({
+        id: turn.id || null,
+        phase: turn.phase || null,
+        question: asText(turn.question, 400),
+        answer: asText(turn.answer, 800),
+        evidenceRefs: (turn.evidenceRefs || []).slice(0, 6),
+        goalId: turn.goalId || null,
+        decision: asText(turn.decision, 400) || null,
+      })),
+      generatedTasks: (journalSnap.data()?.generatedTasks || []).slice(0, 8).map(compactTask),
+    } : null,
+    goalSummary: goals.slice(0, 20),
+    weeklyFocus: weeklyFocusSnap.exists ? weeklyFocusSnap.data() : null,
+    personaSummary,
+    mindDumpSummary: journalSnap.data()?.mindDump ? {
+      present: true,
+      wordCount: String(journalSnap.data().mindDump).trim().split(/\s+/).filter(Boolean).length,
+    } : null,
+    dreamSummary: latestDream?.insight || (latestDream ? { present: true } : null),
     coverage,
-    capturedAt: new Date().toISOString(),
+    finalizedAt: new Date().toISOString(),
   };
-  await userRef.collection('dailyEvidence').doc(observedDate).set(evidence, { merge: false });
   if (journalSnap.exists && !journalSnap.data()?.closedAt) {
-    await journalSnap.ref.set({ closedAt: new Date().toISOString() }, { merge: true });
+    await journalSnap.ref.set({ closedAt: new Date().toISOString(), complete: true }, { merge: true });
   }
   if (workbookSnap.exists && !workbookSnap.data()?.closedAt) {
     await workbookSnap.ref.set({ closedAt: new Date().toISOString(), editable: false }, { merge: true });
@@ -313,9 +444,9 @@ export async function runDailyOrchestration({ closeDate, force = false } = {}) {
   await setRun(runRef, 'routing');
   const snapshotQuery = await userRef.collection('goalSnapshots').orderBy('date', 'desc').limit(300).get();
   const previousSnapshots = snapshotQuery.docs.map((doc) => doc.data());
-  const goalResults = goals.map((goal) => ({
+  let goalResults = goals.map((goal) => ({
     ...goal,
-    ...goalMetrics(goal, previousSnapshots.filter((snapshot) => snapshot.goalId === goal.id)),
+    ...goalMetrics(goal, previousSnapshots.filter((snapshot) => snapshot.goalId === goal.id), observedDate),
   }));
   const observedPeriod = { start: observedDate, end: observedDate };
   const evidenceIds = [evidenceId];
@@ -334,6 +465,58 @@ export async function runDailyOrchestration({ closeDate, force = false } = {}) {
     observation: `Task completion was below 60% on ${lowCompletionDays.length} recorded days spanning ${patternSpan} days.`,
     evidenceIds: lowCompletionDays.map((item) => item.id),
   }] : [];
+  const recentTaskGoalIds = compactTasks.map((task) => {
+    const linked = String(tasks.find((item) => String(item.id) === task.id)?.description || '').match(/Linked goal:\s*(.+)/i);
+    return goals.find((goal) => goal.title === linked?.[1])?.id;
+  }).filter(Boolean);
+  const focusBounds = weekBounds(sessionDate);
+  const storedFocus = weeklyFocusSnap.data();
+  const weeklyFocus = storedFocus?.weekStart === focusBounds.weekStart
+    ? storedFocus
+    : selectWeeklyFocus(goalResults, {
+      asOfDate: sessionDate,
+      recentTaskGoalIds,
+      shelfMinutes: evidence.togglSummary.byArea,
+    });
+  goalResults = goalResults.map((goal) => ({
+    ...goal,
+    isPrimary: Boolean(weeklyFocus && goal.id === weeklyFocus.goalId),
+  }));
+  evidence = {
+    ...evidence,
+    weeklyFocus,
+    goalSummary: goalResults,
+    registry: buildEvidenceRegistry({
+      tasks: compactTasks,
+      analysis: todoistAnalysis,
+      workbookSummary,
+      timeSummary: evidence.togglSummary,
+      goals: goalResults,
+      patterns: detectedPatterns,
+    }),
+  };
+  assertCompactDocument(evidence);
+  const evidenceRef = userRef.collection('dailyEvidence').doc(observedDate);
+  const candidateEvidence = evidence;
+  let evidenceAlreadyFinalized = false;
+  await db.runTransaction(async (transaction) => {
+    const current = await transaction.get(evidenceRef);
+    if (!current.exists) transaction.create(evidenceRef, evidence);
+    else {
+      evidenceAlreadyFinalized = true;
+      evidence = current.data();
+    }
+  });
+  if (force && evidenceAlreadyFinalized) {
+    await userRef.collection('evidenceCorrections').doc(`${observedDate}-${Date.now()}`).set({
+      schemaVersion: EVIDENCE_SCHEMA_VERSION,
+      originalEvidenceId: evidenceId,
+      observedDate,
+      candidate: candidateEvidence,
+      reason: 'Forced orchestration detected data after finalization.',
+      createdAt: new Date().toISOString(),
+    });
+  }
   const outputs = {
     goal: envelope('goal', runId, observedPeriod, evidenceIds, {
       confidence: coverage.todoist && coverage.toggl ? 0.72 : 0.45,
@@ -408,7 +591,7 @@ export async function runDailyOrchestration({ closeDate, force = false } = {}) {
       metrics: {
         goals: goalResults,
         shelfBalance: evidence.togglSummary,
-        freshness: evidence.capturedAt,
+        freshness: evidence.finalizedAt,
       },
       promptVersion: 'deterministic-v1',
     }),
@@ -452,17 +635,30 @@ export async function runDailyOrchestration({ closeDate, force = false } = {}) {
       type: 'monthly',
     });
   }
-  goalResults.forEach((goal) => {
-    batch.set(userRef.collection('goalSnapshots').doc(`${goal.id}_${observedDate}`), {
-      goalId: goal.id,
-      date: observedDate,
-      progress: goal.progress,
-      velocity: goal.velocity,
-      predictedFinish: goal.predictedFinish,
-      targetDate: goal.targetDate,
-      evidenceIds,
-      generatedAt: new Date().toISOString(),
+  if (weeklyFocus) {
+    batch.set(userRef.collection('weeklyFocus').doc(weeklyFocus.weekStart), {
+      ...weeklyFocus,
+      selectedAt: weeklyFocus.selectedAt || new Date().toISOString(),
+    }, { merge: true });
+    batch.set(userRef.collection('meta').doc('weeklyFocus'), {
+      ...weeklyFocus,
+      selectedAt: weeklyFocus.selectedAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
     });
+  }
+  goalResults.forEach((goal) => {
+    if (!previousSnapshots.some((snapshot) => snapshot.goalId === goal.id && snapshot.date === observedDate)) {
+      batch.create(userRef.collection('goalSnapshots').doc(`${goal.id}_${observedDate}`), {
+        goalId: goal.id,
+        date: observedDate,
+        progress: goal.progress,
+        velocity: goal.velocity,
+        predictedFinish: goal.predictedFinish,
+        targetDate: goal.targetDate,
+        evidenceIds,
+        generatedAt: new Date().toISOString(),
+      });
+    }
     batch.set(userRef.collection('goals').doc(goal.id), {
       ...goal,
       updatedAt: new Date().toISOString(),
@@ -475,14 +671,16 @@ export async function runDailyOrchestration({ closeDate, force = false } = {}) {
       linkedGoal: habit.linkedGoal,
       updatedAt: new Date().toISOString(),
     }, { merge: true });
-    batch.set(userRef.collection('habitSnapshots').doc(`${habit.id}_${observedDate}`), {
-      habitId: habit.id,
-      date: observedDate,
-      scheduled: habit.scheduled,
-      complete: habit.complete,
-      evidenceIds,
-      generatedAt: new Date().toISOString(),
-    });
+    if (!observedHabitSnapshots.docs.some((doc) => doc.data()?.habitId === habit.id)) {
+      batch.create(userRef.collection('habitSnapshots').doc(`${habit.id}_${observedDate}`), {
+        habitId: habit.id,
+        date: observedDate,
+        scheduled: habit.scheduled,
+        complete: habit.complete,
+        evidenceIds,
+        generatedAt: new Date().toISOString(),
+      });
+    }
   });
   detectedPatterns.forEach((pattern) => {
     batch.set(userRef.collection('insights').doc(pattern.id), {
@@ -503,6 +701,7 @@ export async function runDailyOrchestration({ closeDate, force = false } = {}) {
     shelfBalance: evidence.togglSummary,
     evidenceIds,
     latestRunId: runId,
+    weeklyFocus,
   }, { merge: true });
   await batch.commit();
 
@@ -514,15 +713,33 @@ export async function runDailyOrchestration({ closeDate, force = false } = {}) {
       note: 'Daily task actions are finalized during the guided coaching strategy step.',
     },
   });
-  const prepared = !force && existingRun.preparedCoach
+  const prepared = !force
+    && existingRun.preparedCoach
+    && (existingRun.preparedCoach.openingQuestions || []).every((item) => typeof item === 'object')
     ? existingRun.preparedCoach
-    : await prepareWithGemini(evidence, outputs);
+    : await prepareWithGemini(evidence, outputs, {
+      mindDump: asText(journalSnap.data()?.mindDump, 3000),
+      dreamNarrative: asText(latestDream?.narrative, 3000),
+      previousDreamThemes: dreamInsightSnap.docs.map((doc) => ({
+        date: doc.data()?.date, themes: doc.data()?.themes || [],
+      })),
+    });
+  const recurringDreams = recurringDreamThemes(
+    prepared.dreamThemes || [],
+    dreamInsightSnap.docs.map((doc) => doc.data()),
+    2
+  );
   const routing = routingFor(outputs);
   const memoryFindings = (prepared.themes || []).map((theme) => ({
     id: stableId('memory', theme.toLowerCase().trim()),
-    text: theme,
-    type: 'daily-theme',
-    provenance: evidenceIds,
+    content: theme,
+    type: 'event',
+    sourceType: 'session',
+    sourceId: `journal:${observedDate}`,
+    sourceDate: observedDate,
+    evidenceRefs: evidence.registry?.slice(0, 3).map((item) => item.id) || [],
+    confidence: 0.55,
+    status: 'pending',
   }));
   outputs.memory = envelope('memory', runId, observedPeriod, evidenceIds, {
     confidence: coverage.journal ? 0.55 : 0.2,
@@ -531,10 +748,7 @@ export async function runDailyOrchestration({ closeDate, force = false } = {}) {
   outputs.coach = envelope('coach', runId, observedPeriod, evidenceIds, {
     confidence: Object.values(coverage).filter(Boolean).length / Object.keys(coverage).length,
     findings: prepared.observations || [],
-    recommendations: [
-      prepared.strategySeed,
-      ...(prepared.openingQuestions || []),
-    ].filter(Boolean),
+    recommendations: [prepared.strategySeed, ...(prepared.openingQuestions || []).map((item) => item.question)].filter(Boolean),
     metrics: { routing },
     promptVersion: 'coach-session-v1',
   });
@@ -548,28 +762,34 @@ export async function runDailyOrchestration({ closeDate, force = false } = {}) {
       id,
       runId,
       type: 'coach-observation',
-      text: observation,
-      evidenceIds,
+      text: observation.text,
+      evidenceIds: observation.evidenceRefs,
       confidence: 0.7,
       generatedAt: new Date().toISOString(),
     });
   });
-  memoryFindings.forEach((memory) => {
-    const id = memory.id;
-    insightBatch.set(userRef.collection('memories').doc(id), {
+  [...memoryFindings, ...(prepared.mindDumpCandidates || [])].forEach((candidate) => {
+    const id = stableId('memory-candidate', `${candidate.sourceId}:${candidate.type}:${candidate.content.toLowerCase()}`);
+    insightBatch.set(userRef.collection('memoryCandidates').doc(id), {
+      ...candidate,
       id,
-      runId,
-      type: 'daily-theme',
-      text: memory.text,
-      evidenceIds,
-      provenance: memory.provenance,
-      confidence: 0.55,
-      status: 'active',
-      supersedes: null,
-      generatedAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      createdAt: new Date().toISOString(),
+      reviewedAt: null,
     }, { merge: true });
   });
+  if (latestDream && (prepared.dreamThemes || []).length) {
+    const id = `dream-${observedDate}`;
+    insightBatch.set(userRef.collection('dreamInsights').doc(id), {
+      id,
+      date: observedDate,
+      dreamId: observedDate,
+      themes: prepared.dreamThemes,
+      recurringThemes: recurringDreams,
+      wording: 'Themes are hypotheses, not interpretations or predictions.',
+      evidenceIds: [`dream:${observedDate}`],
+      createdAt: new Date().toISOString(),
+    }, { merge: true });
+  }
   await insightBatch.commit();
   await setRun(runRef, 'preparing-session', {
     routing,
@@ -577,14 +797,21 @@ export async function runDailyOrchestration({ closeDate, force = false } = {}) {
     agentRegistryVersion: 1,
   });
   await userRef.collection('dailyBriefs').doc(sessionDate).set({
-    schemaVersion: 1,
+    schemaVersion: BRIEF_SCHEMA_VERSION,
     date: sessionDate,
     preparedFrom: observedDate,
     runId,
+    evidenceId,
+    evidenceRegistry: evidence.registry || [],
     status: 'ready',
     welcome: prepared.welcome,
     observations: prepared.observations || [],
     openingQuestions: prepared.openingQuestions || [],
+    workbookReview: prepared.workbookReview || [],
+    backlogReview: todoistAnalysis.filter((item) => item.classification !== 'active').slice(0, 12),
+    weeklyFocus,
+    mindDumpThemes: prepared.mindDumpThemes || [],
+    dreamThemes: recurringDreams,
     themes: prepared.themes || [],
     strategySeed: prepared.strategySeed || '',
     routing,
@@ -594,7 +821,7 @@ export async function runDailyOrchestration({ closeDate, force = false } = {}) {
   });
   await userRef.collection('journal').doc(sessionDate).set({
     date: sessionDate,
-    sessionVersion: 4,
+    sessionVersion: 5,
     complete: false,
     preparedBriefId: sessionDate,
     createdAt: FieldValue.serverTimestamp(),

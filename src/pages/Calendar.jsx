@@ -91,7 +91,7 @@ export default function Calendar() {
       setEntries(tracked || []);
       setEvents(calendarEvents || []);
       setLoading(false);
-      if (uid) {
+      if (uid && selectedDate === todayKey()) {
         const shelfMinutes = Object.fromEntries(SHELF_AREAS.map((area) => [area.code, 0]));
         for (const entry of tracked || []) {
           const areaCode = Object.entries(settings.togglProjectIds || {}).find(

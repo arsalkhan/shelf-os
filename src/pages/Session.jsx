@@ -7,22 +7,25 @@ import {
   IconSparkles,
   IconTargetArrow,
 } from '@tabler/icons-react';
-import { format, subDays } from 'date-fns';
+import { format } from 'date-fns';
 import ActionDock from '../components/ActionDock';
 import VoiceTextarea from '../components/VoiceTextarea';
 import DailyWorkbook from '../components/DailyWorkbook';
 import { useApp } from '../context/AppContext';
 import {
   getDailyBrief,
+  getDream,
   getHealthDay,
   getJournalEntry,
   getPersona,
   getWorkbook,
   saveHealthDay,
+  saveDream,
   saveTodayJournalEntry,
   saveWorkbook,
   todayKey,
 } from '../lib/data';
+import { normalizeQuestion } from '../lib/contracts';
 import { getTasks } from '../lib/todoist';
 import { applyCoachTodoistActions } from '../lib/todoistCommitments';
 import { triggerDailyPreparation } from '../lib/agents';
@@ -37,9 +40,9 @@ import {
 } from '../lib/sessionCoach';
 import { primaryGoalFromPersona } from '../lib/goalPriority';
 
-const STAGES = ['Welcome', 'Mind', 'Review', 'Coaching', 'Reflection', 'Strategy', 'Tasks', 'Workbook'];
+const STAGES = ['Welcome', 'Mind', 'Review', 'Coaching', 'Reflection', 'Goal', 'Strategy', 'Backlog', 'Tasks', 'Workbook'];
 const MIN_DEEP_QUESTIONS = 6;
-const MAX_DEEP_QUESTIONS = 12;
+const MAX_DEEP_QUESTIONS = 8;
 
 const FALLBACK_BRIEF = {
   welcome: 'I reviewed the latest available evidence and prepared today’s coaching session.',
@@ -72,6 +75,23 @@ function deepCount(turns) {
   return turns.filter((turn) => turn.phase === 'deep').length;
 }
 
+function questionRecord(value, fallback = '') {
+  return normalizeQuestion(value, {
+    question: fallback,
+    evidenceRefs: [],
+    potentialImpact: '',
+    goalId: null,
+  });
+}
+
+function questionText(value) {
+  return typeof value === 'string' ? value : value?.question || '';
+}
+
+function observationText(value) {
+  return typeof value === 'string' ? value : value?.text || '';
+}
+
 function compactPersona(persona) {
   return (persona?.board?.columns || []).slice(0, 12).map((column) => ({
     section: column.title,
@@ -84,27 +104,37 @@ function compactPersona(persona) {
 
 export default function Session() {
   const { uid } = useApp();
-  const date = todayKey();
-  const yesterday = format(subDays(new Date(), 1), 'yyyy-MM-dd');
+  const [date] = useState(() => todayKey());
+  const [currentDate, setCurrentDate] = useState(() => todayKey());
+  const yesterday = new Date(new Date(`${date}T12:00:00Z`).getTime() - 86400000).toISOString().slice(0, 10);
   const [stage, setStage] = useState('welcome');
   const [brief, setBrief] = useState(FALLBACK_BRIEF);
   const [persona, setPersona] = useState({});
   const [existingTasks, setExistingTasks] = useState([]);
   const [mindDump, setMindDump] = useState('');
+  const [dream, setDream] = useState('');
   const [health, setHealth] = useState(EMPTY_HEALTH);
   const [turns, setTurns] = useState([]);
   const [reviewIndex, setReviewIndex] = useState(0);
   const [question, setQuestion] = useState('');
+  const [questionMeta, setQuestionMeta] = useState(null);
   const [answer, setAnswer] = useState('');
   const [reflection, setReflection] = useState(null);
   const [strategy, setStrategy] = useState(null);
   const [taskPlan, setTaskPlan] = useState([]);
+  const [backlogDecisions, setBacklogDecisions] = useState({});
   const [workbook, setWorkbook] = useState(null);
   const [loading, setLoading] = useState(true);
   const [thinking, setThinking] = useState(false);
   const [saveState, setSaveState] = useState('');
   const [error, setError] = useState('');
   const workbookTimer = useRef(null);
+  const dayLocked = currentDate !== date;
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setCurrentDate(todayKey()), 30000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const stageIndex = Math.max(0, STAGES.findIndex((item) => item.toLowerCase() === stage));
   const context = useMemo(() => ({
@@ -125,37 +155,48 @@ export default function Session() {
       projectId: task.project_id || null,
     })),
     persona: compactPersona(persona),
-    primaryGoal: primaryGoalFromPersona(persona),
+    primaryGoal: brief.weeklyFocus || primaryGoalFromPersona(persona),
+    weeklyFocus: brief.weeklyFocus || null,
   }), [date, brief, mindDump, health, turns, reflection, strategy, taskPlan, existingTasks, persona]);
+
+  const reviewQuestions = useMemo(() => [
+    ...(brief.workbookReview || []),
+    ...(brief.openingQuestions || []),
+  ].map((item) => questionRecord(item)).filter((item) => item?.question), [brief]);
 
   useEffect(() => {
     if (!uid) return;
     let active = true;
     (async () => {
-      const [storedBrief, entry, storedWorkbook, storedHealth, storedPersona, tasks] = await Promise.all([
+      const [storedBrief, entry, storedWorkbook, storedHealth, storedPersona, tasks, storedDream] = await Promise.all([
         getDailyBrief(uid, date).catch(() => null),
         getJournalEntry(uid, date).catch(() => null),
         getWorkbook(uid, date).catch(() => null),
         getHealthDay(uid, date).catch(() => null),
         getPersona(uid).catch(() => ({})),
         getTasks('all').catch(() => []),
+        getDream(uid, date).catch(() => null),
       ]);
       if (!active) return;
       setBrief(storedBrief || FALLBACK_BRIEF);
       setPersona(storedPersona || {});
       setExistingTasks(tasks || []);
       setMindDump(entry?.mindDump || entry?.answers?.[0] || '');
+      setDream(storedDream?.narrative || '');
       setHealth({ ...EMPTY_HEALTH, ...(storedHealth || {}) });
       setTurns(entry?.coachingTurns || []);
       setReflection(entry?.coachReflection || null);
       setStrategy(entry?.strategy || null);
       setTaskPlan(entry?.generatedTasks || []);
       setReviewIndex(Number(entry?.reviewIndex) || 0);
-      setQuestion(
+      const initialQuestion = questionRecord(
         entry?.currentQuestion
+        || storedBrief?.workbookReview?.[Number(entry?.reviewIndex) || 0]
         || storedBrief?.openingQuestions?.[Number(entry?.reviewIndex) || 0]
         || FALLBACK_BRIEF.openingQuestions[0]
       );
+      setQuestion(initialQuestion?.question || 'What deserves an honest review from yesterday?');
+      setQuestionMeta(initialQuestion);
       if (storedWorkbook) {
         const todayTasks = (tasks || []).filter((task) => (
           String(task.due?.date || task.due?.datetime || '').startsWith(date)
@@ -186,7 +227,7 @@ export default function Session() {
           saveWorkbook(uid, date, hydratedWorkbook).catch(() => {});
         }
         setStage('execution');
-      } else if (entry?.sessionVersion === 4 && entry?.stage) {
+      } else if ([4, 5].includes(entry?.sessionVersion) && entry?.stage) {
         setStage(entry.stage);
       }
       setLoading(false);
@@ -214,7 +255,7 @@ export default function Session() {
 
   useEffect(() => {
     if (stage !== 'coaching' || !question || !turns.length) return;
-    const normalized = question.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const normalized = questionText(question).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
     const alreadyAnswered = turns.some((turn) => (
       turn.question?.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() === normalized
     ));
@@ -223,23 +264,30 @@ export default function Session() {
     }
   }, [question, stage, turns]);
 
-  async function persistSession(patch = {}) {
+  async function saveSessionState(payload) {
     setSaveState('saving');
     try {
-      await saveTodayJournalEntry(uid, {
-        sessionVersion: 4,
-        stage,
-        mindDump,
-        coachingTurns: turns,
-        coachReflection: reflection,
-        strategy,
-        generatedTasks: taskPlan,
-        ...patch,
-      });
+      await saveTodayJournalEntry(uid, payload);
       setSaveState('saved');
-    } catch {
+      return true;
+    } catch (saveError) {
       setSaveState('error');
+      setError(saveError.message || 'Your answer moved forward, but this session could not be saved.');
+      return false;
     }
+  }
+
+  async function persistSession(patch = {}) {
+    return saveSessionState({
+      sessionVersion: 5,
+      stage,
+      mindDump,
+      coachingTurns: turns,
+      coachReflection: reflection,
+      strategy,
+      generatedTasks: taskPlan,
+      ...patch,
+    });
   }
 
   async function finishMindDump() {
@@ -247,9 +295,14 @@ export default function Session() {
     setThinking(true);
     setError('');
     try {
-      await persistSession({ stage: 'review', mindDump });
+      await Promise.all([
+        persistSession({ stage: 'review', mindDump }),
+        dream.trim() ? saveDream(uid, date, dream) : Promise.resolve(),
+      ]);
       setReviewIndex(0);
-      setQuestion(brief.openingQuestions?.[0] || 'What deserves an honest review from yesterday?');
+      const first = reviewQuestions[0] || questionRecord('What deserves an honest review from yesterday?');
+      setQuestion(first.question);
+      setQuestionMeta(first);
       setStage('review');
     } catch (requestError) {
       setError(requestError.message || 'Could not save your opening context.');
@@ -260,60 +313,100 @@ export default function Session() {
 
   async function submitReviewAnswer() {
     if (!answer.trim()) return;
-    const nextTurns = [...turns, { phase: 'review', question, answer: answer.trim() }];
+    const nextTurns = [...turns, {
+      id: `review-${reviewIndex + 1}`,
+      phase: reviewIndex < (brief.workbookReview || []).length ? 'workbook' : 'review',
+      observation: observationText(brief.observations?.[reviewIndex]),
+      evidenceRefs: questionMeta?.evidenceRefs || [],
+      question,
+      answer: answer.trim(),
+      potentialImpact: questionMeta?.potentialImpact || '',
+      goalId: questionMeta?.goalId || null,
+      decision: null,
+      createdAt: new Date().toISOString(),
+    }];
     setTurns(nextTurns);
     setAnswer('');
     const nextIndex = reviewIndex + 1;
-    if (nextIndex < (brief.openingQuestions?.length || 0)) {
+    if (nextIndex < reviewQuestions.length) {
+      const nextReview = reviewQuestions[nextIndex];
       setReviewIndex(nextIndex);
-      setQuestion(brief.openingQuestions[nextIndex]);
-      await saveTodayJournalEntry(uid, {
-        sessionVersion: 4,
+      setQuestion(nextReview.question);
+      setQuestionMeta(nextReview);
+      await saveSessionState({
+        sessionVersion: 5,
         stage: 'review',
         mindDump,
         coachingTurns: nextTurns,
         reviewIndex: nextIndex,
-        currentQuestion: brief.openingQuestions[nextIndex],
+        currentQuestion: nextReview,
       });
       return;
     }
     setThinking(true);
-    const next = await nextCoachingTurn({
-      brief,
-      mindDump,
-      turns: nextTurns,
-      questionNumber: 1,
-    });
-    setQuestion(next.nextQuestion || 'What important truth about today have you not acted on yet?');
-    setStage('coaching');
-    await saveTodayJournalEntry(uid, {
-      sessionVersion: 4,
-      stage: 'coaching',
-      mindDump,
-      coachingTurns: nextTurns,
-      currentQuestion: next.nextQuestion || 'What important truth about today have you not acted on yet?',
-    });
-    setThinking(false);
+    setError('');
+    try {
+      const next = await nextCoachingTurn({
+        brief,
+        mindDump,
+        turns: nextTurns,
+        questionNumber: 1,
+      });
+      setQuestion(next.nextQuestion || 'What important truth about today have you not acted on yet?');
+      setQuestionMeta({ ...questionRecord(next), ...next });
+      setStage('coaching');
+      await saveSessionState({
+        sessionVersion: 5,
+        stage: 'coaching',
+        mindDump,
+        coachingTurns: nextTurns,
+        currentQuestion: questionRecord(next),
+      });
+    } catch (requestError) {
+      setError(requestError.message || 'Could not prepare the next coaching question.');
+    } finally {
+      setThinking(false);
+    }
   }
 
   async function buildReflection(nextTurns = turns) {
     setThinking(true);
     setStage('reflection');
-    const result = await createCoachReflection({ ...context, turns: nextTurns });
-    setReflection(result);
-    await saveTodayJournalEntry(uid, {
-      sessionVersion: 4,
-      stage: 'reflection',
-      mindDump,
-      coachingTurns: nextTurns,
-      coachReflection: result,
-    });
-    setThinking(false);
+    setError('');
+    try {
+      const result = await createCoachReflection({ ...context, turns: nextTurns });
+      setReflection(result);
+      await saveSessionState({
+        sessionVersion: 5,
+        stage: 'reflection',
+        mindDump,
+        coachingTurns: nextTurns,
+        coachReflection: result,
+      });
+    } catch (requestError) {
+      setError(requestError.message || 'Could not prepare your reflection.');
+    } finally {
+      setThinking(false);
+    }
   }
 
   async function submitDeepAnswer() {
     if (!answer.trim() || thinking) return;
-    const nextTurns = [...turns, { phase: 'deep', question, answer: answer.trim() }];
+    const nextTurns = [...turns, {
+      id: `deep-${deepCount(turns) + 1}`,
+      phase: 'deep',
+      observation: questionMeta?.acknowledgement || '',
+      evidenceRefs: questionMeta?.evidenceRefs || [],
+      question,
+      answer: answer.trim(),
+      interpretation: questionMeta?.interpretation || '',
+      emergingPattern: questionMeta?.emergingPattern || null,
+      goalId: questionMeta?.goalId || null,
+      potentialImpact: questionMeta?.potentialImpact || '',
+      possibleFollowUp: questionMeta?.possibleFollowUp || '',
+      decision: null,
+      createdAt: new Date().toISOString(),
+    }];
     const count = deepCount(nextTurns);
     setTurns(nextTurns);
     setAnswer('');
@@ -322,59 +415,137 @@ export default function Session() {
       return;
     }
     setThinking(true);
-    const next = await nextCoachingTurn({
-      brief,
-      mindDump,
-      turns: nextTurns,
-      questionNumber: count + 1,
-    });
-    if (count >= MIN_DEEP_QUESTIONS && next.readyForReflection) {
+    setError('');
+    try {
+      const next = await nextCoachingTurn({
+        brief,
+        mindDump,
+        turns: nextTurns,
+        questionNumber: count + 1,
+      });
+      if (count >= MIN_DEEP_QUESTIONS && next.readyForReflection) {
+        await buildReflection(nextTurns);
+        return;
+      }
+      setQuestion(next.nextQuestion || 'What would change if you handled that differently today?');
+      setQuestionMeta({ ...questionRecord(next), ...next });
+      await saveSessionState({
+        sessionVersion: 5,
+        stage: 'coaching',
+        mindDump,
+        coachingTurns: nextTurns,
+        currentQuestion: questionRecord(next),
+      });
+    } catch (requestError) {
+      setError(requestError.message || 'Could not prepare the next coaching question.');
+    } finally {
       setThinking(false);
-      await buildReflection(nextTurns);
-      return;
     }
-    setQuestion(next.nextQuestion || 'What would change if you handled that differently today?');
-    await saveTodayJournalEntry(uid, {
-      sessionVersion: 4,
-      stage: 'coaching',
-      mindDump,
-      coachingTurns: nextTurns,
-      currentQuestion: next.nextQuestion || 'What would change if you handled that differently today?',
-    });
-    setThinking(false);
   }
 
-  async function prepareStrategy() {
+  async function prepareStrategy(strategyTurns = turns) {
     setThinking(true);
-    const value = await createDailyStrategy(context);
-    setStrategy(value);
-    setStage('strategy');
-    await saveTodayJournalEntry(uid, {
-      sessionVersion: 4,
-      stage: 'strategy',
-      mindDump,
-      coachingTurns: turns,
-      coachReflection: reflection,
-      strategy: value,
+    setError('');
+    try {
+      const value = await createDailyStrategy({ ...context, turns: strategyTurns });
+      setStrategy(value);
+      setStage('strategy');
+      await saveSessionState({
+        sessionVersion: 5,
+        stage: 'strategy',
+        mindDump,
+        coachingTurns: strategyTurns,
+        coachReflection: reflection,
+        strategy: value,
+      });
+    } catch (requestError) {
+      setError(requestError.message || 'Could not prepare today’s strategy.');
+    } finally {
+      setThinking(false);
+    }
+  }
+
+  async function beginGoalAlignment() {
+    if (!brief.weeklyFocus?.title) {
+      await prepareStrategy();
+      return;
+    }
+    const goalRef = (brief.evidenceRegistry || []).find((item) => item.id === `goal.${brief.weeklyFocus.goalId}.trajectory`);
+    const next = {
+      question: `What specific outcome would move “${brief.weeklyFocus.title}” forward today?`,
+      evidenceRefs: goalRef ? [goalRef.id] : [],
+      potentialImpact: 'Turn the weekly focus into an observable daily outcome.',
+      goalId: brief.weeklyFocus.goalId,
+    };
+    setQuestion(next.question);
+    setQuestionMeta(next);
+    setAnswer('');
+    setStage('goal');
+    await saveSessionState({ sessionVersion: 5, stage: 'goal', currentQuestion: next });
+  }
+
+  async function submitGoalAlignment() {
+    if (!answer.trim()) return;
+    const nextTurns = [...turns, {
+      id: 'goal-alignment', phase: 'goal', observation: '',
+      evidenceRefs: questionMeta?.evidenceRefs || [], question, answer: answer.trim(),
+      interpretation: '', emergingPattern: null, goalId: brief.weeklyFocus?.goalId || null,
+      potentialImpact: questionMeta?.potentialImpact || '', possibleFollowUp: '',
+      decision: answer.trim(), createdAt: new Date().toISOString(),
+    }];
+    setTurns(nextTurns);
+    setAnswer('');
+    await prepareStrategy(nextTurns);
+  }
+
+  async function beginBacklogCleanup() {
+    if (!(brief.backlogReview || []).length) {
+      await prepareTasks();
+      return;
+    }
+    setStage('backlog');
+    await saveSessionState({
+      sessionVersion: 5, stage: 'backlog', backlogDecisions,
     });
-    setThinking(false);
   }
 
   async function prepareTasks() {
     setThinking(true);
-    const result = await createTaskPlan({ ...context, strategy });
-    setTaskPlan(result.tasks || []);
-    setStage('tasks');
-    await saveTodayJournalEntry(uid, {
-      sessionVersion: 4,
-      stage: 'tasks',
-      mindDump,
-      coachingTurns: turns,
-      coachReflection: reflection,
-      strategy,
-      generatedTasks: result.tasks || [],
-    });
-    setThinking(false);
+    setError('');
+    try {
+      const selectedBacklog = (brief.backlogReview || []).filter((item) => backlogDecisions[item.id]);
+      const selectedIds = new Set(selectedBacklog.map((item) => String(item.id)));
+      const result = await createTaskPlan({
+        ...context,
+        strategy,
+        existingTasks: context.existingTasks.filter((item) => selectedIds.has(String(item.id))),
+      });
+      const selectedPlans = selectedBacklog.map((item, index) => ({
+        action: 'reschedule', taskId: String(item.id), content: item.content,
+        priority: item.priority || 2, estimatedMinutes: 45, shelfArea: 'F',
+        linkedGoal: brief.weeklyFocus?.title || context.primaryGoal?.title || '',
+        dueTime: ['09:00', '11:00', '14:00', '16:00'][index] || '',
+        reason: `Confirmed during backlog cleanup: ${item.classification.replaceAll('_', ' ')}.`,
+        evidenceIds: [`todoist.backlog.${item.id}.${item.classification}`],
+      }));
+      const generated = (result.tasks || []).filter((item) => !selectedIds.has(String(item.taskId)));
+      const nextPlan = [...selectedPlans, ...generated].slice(0, 5);
+      setTaskPlan(nextPlan);
+      setStage('tasks');
+      await saveSessionState({
+        sessionVersion: 5,
+        stage: 'tasks',
+        mindDump,
+        coachingTurns: turns,
+        coachReflection: reflection,
+        strategy,
+        generatedTasks: nextPlan,
+      });
+    } catch (requestError) {
+      setError(requestError.message || 'Could not prepare today’s tasks.');
+    } finally {
+      setThinking(false);
+    }
   }
 
   function updateTask(index, patch) {
@@ -398,6 +569,7 @@ export default function Session() {
         dueDate: date,
         dueTime: task.dueTime || '',
         reason: task.reason || '',
+        evidenceIds: task.evidenceIds || (brief.evidenceRegistry || []).slice(0, 3).map((item) => item.id),
       }));
       const synced = await applyCoachTodoistActions(actions);
       setExistingTasks(synced || []);
@@ -414,7 +586,7 @@ export default function Session() {
         saveHealthDay(uid, date, { ...value.health, source: 'workbook' }),
       ]);
       await saveTodayJournalEntry(uid, {
-        sessionVersion: 4,
+        sessionVersion: 5,
         stage: 'execution',
         complete: true,
         mindDump,
@@ -454,6 +626,19 @@ export default function Session() {
     return <div className="experience-loading"><span /><p>Opening today’s prepared session…</p></div>;
   }
 
+  if (dayLocked && stage !== 'execution') {
+    return (
+      <div className="guided-session page-frame">
+        <section className="session-welcome">
+          <span className="session-orbit"><IconCheck size={27} /></span>
+          <p>Historical session</p>
+          <h1>This session closed at Karachi midnight.</h1>
+          <p className="session-duration">Refresh to open the current day. Yesterday remains available as a read-only record.</p>
+        </section>
+      </div>
+    );
+  }
+
   if (stage === 'execution' && workbook) {
     return (
       <div className="workbook-page page-frame has-action-dock">
@@ -461,8 +646,8 @@ export default function Session() {
           <div><span>Execution mode</span><strong>{format(new Date(), 'EEEE, MMMM d')}</strong></div>
           <p className={`workbook-save-state ${saveState}`}>{saveState === 'saving' ? 'Saving…' : saveState === 'error' ? 'Save failed' : 'Saved'}</p>
         </header>
-        <DailyWorkbook workbook={workbook} locked={Boolean(workbook.closedAt)} onChange={updateWorkbook} />
-        {!workbook.closedAt && (
+        <DailyWorkbook workbook={workbook} locked={dayLocked || Boolean(workbook.closedAt)} onChange={updateWorkbook} />
+        {!dayLocked && !workbook.closedAt && (
           <ActionDock>
             <button
               type="button"
@@ -485,8 +670,10 @@ export default function Session() {
     || stage === 'mind'
     || stage === 'review'
     || stage === 'coaching'
+    || stage === 'goal'
     || (stage === 'reflection' && reflection && !thinking)
     || (stage === 'strategy' && strategy)
+    || stage === 'backlog'
     || (stage === 'tasks' && !thinking);
 
   return (
@@ -510,6 +697,12 @@ export default function Session() {
           <span className="session-orbit"><IconSparkles size={27} /></span>
           <p>{greeting()}, Arsal.</p>
           <h1>{brief.welcome}</h1>
+          {brief.weeklyFocus?.title && (
+            <aside className="strategy-importance">
+              <span>Weekly focus</span>
+              <p><strong>{brief.weeklyFocus.title}</strong>{brief.weeklyFocus.objective ? ` · ${brief.weeklyFocus.objective}` : ''}</p>
+            </aside>
+          )}
           <div className="prepared-evidence">
             {Object.entries(brief.evidenceCoverage || {}).map(([source, available]) => (
               <span className={available ? 'is-ready' : ''} key={source}><i />{source}</span>
@@ -530,22 +723,32 @@ export default function Session() {
             onValueChange={setMindDump}
             placeholder="Ideas, pressure, excitement, decisions, frustrations—anything…"
           />
+          <details>
+            <summary>Optional dream log</summary>
+            <p>Record the narrative as you remember it. Themes are treated as hypotheses, never facts or predictions.</p>
+            <VoiceTextarea
+              rows={5}
+              value={dream}
+              onValueChange={setDream}
+              placeholder="People, places, emotions, symbols, or fragments…"
+            />
+          </details>
         </section>
       )}
 
-      {(stage === 'review' || stage === 'coaching') && (
+      {(stage === 'review' || stage === 'coaching' || stage === 'goal') && (
         <section className="coaching-conversation">
           <header>
-            <span>{stage === 'review' ? <IconTargetArrow size={18} /> : <IconBrain size={18} />}</span>
+            <span>{stage === 'review' || stage === 'goal' ? <IconTargetArrow size={18} /> : <IconBrain size={18} />}</span>
             <div>
-              <p>{stage === 'review' ? 'Yesterday review' : `Deep coaching · ${Math.max(1, deepCount(turns) + 1)}`}</p>
-              <small>{stage === 'review' ? 'Evidence before interpretation' : 'Each question follows your previous answer'}</small>
+              <p>{stage === 'review' ? 'Yesterday review' : stage === 'goal' ? 'Weekly goal alignment' : `Deep coaching · ${Math.max(1, deepCount(turns) + 1)}`}</p>
+              <small>{stage === 'goal' ? 'Turn direction into today’s outcome' : stage === 'review' ? 'Evidence before interpretation' : 'Each question follows your previous answer'}</small>
             </div>
           </header>
           {stage === 'review' && brief.observations?.[reviewIndex] && (
-            <aside><span>Coach observation</span><p>{brief.observations[reviewIndex]}</p></aside>
+            <aside><span>Coach observation</span><p>{observationText(brief.observations[reviewIndex])}</p></aside>
           )}
-          <h1>{question}</h1>
+          <h1>{questionText(question)}</h1>
           <VoiceTextarea
             rows={6}
             value={answer}
@@ -594,6 +797,33 @@ export default function Session() {
           </ol>
           <div>{(strategy.rules || []).map((rule) => <span key={rule}><IconCheck size={14} />{rule}</span>)}</div>
           <p className="strategy-adjustment">Tap the strategy headline to adjust it before accepting.</p>
+        </section>
+      )}
+
+      {stage === 'backlog' && (
+        <section className="task-plan-stage">
+          <p className="eyebrow">Backlog cleanup · Before adding work</p>
+          <h1>Choose which existing commitments genuinely belong today.</h1>
+          <div className="generated-task-list">
+            {(brief.backlogReview || []).map((item) => (
+              <article key={item.id}>
+                <span className={`task-action-badge is-${item.classification === 'recurring' ? 'create' : 'reschedule'}`}>
+                  {item.classification.replaceAll('_', ' ')}
+                </span>
+                <label className="workbook-checklist">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(backlogDecisions[item.id])}
+                    onChange={(event) => setBacklogDecisions((current) => ({
+                      ...current, [item.id]: event.target.checked,
+                    }))}
+                  />
+                  <strong>{item.content}</strong>
+                </label>
+                <p>{item.dueDate ? `Current due date: ${item.dueDate}. ` : ''}{item.dueChanges ? `Moved ${item.dueChanges} times in the evidence window.` : ''}</p>
+              </article>
+            ))}
+          </div>
         </section>
       )}
 
@@ -647,7 +877,7 @@ export default function Session() {
               Continue <IconArrowRight size={18} />
             </button>
           )}
-          {(stage === 'review' || stage === 'coaching') && (
+          {(stage === 'review' || stage === 'coaching' || stage === 'goal') && (
             <>
               {stage === 'coaching' && deepCount(turns) >= MIN_DEEP_QUESTIONS && (
                 <button type="button" className="quiet-button" onClick={() => buildReflection()}>
@@ -658,20 +888,25 @@ export default function Session() {
                 type="button"
                 className="gold-button"
                 disabled={!answer.trim() || thinking}
-                onClick={stage === 'review' ? submitReviewAnswer : submitDeepAnswer}
+                onClick={stage === 'review' ? submitReviewAnswer : stage === 'goal' ? submitGoalAlignment : submitDeepAnswer}
               >
                 {thinking ? <IconLoader2 className="spin" size={18} /> : <>Answer <IconArrowRight size={18} /></>}
               </button>
             </>
           )}
           {stage === 'reflection' && reflection && !thinking && (
-            <button type="button" className="gold-button" onClick={prepareStrategy}>
-              Build today’s strategy <IconArrowRight size={18} />
+            <button type="button" className="gold-button" onClick={beginGoalAlignment}>
+              Align today with the week <IconArrowRight size={18} />
             </button>
           )}
           {stage === 'strategy' && strategy && (
-            <button type="button" className="gold-button" onClick={prepareTasks}>
+            <button type="button" className="gold-button" onClick={beginBacklogCleanup}>
               Accept strategy <IconArrowRight size={18} />
+            </button>
+          )}
+          {stage === 'backlog' && (
+            <button type="button" className="gold-button" onClick={prepareTasks}>
+              Confirm cleanup <IconArrowRight size={18} />
             </button>
           )}
           {stage === 'tasks' && !thinking && (

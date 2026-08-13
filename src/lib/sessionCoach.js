@@ -1,5 +1,6 @@
 import { askCoach } from './coach';
 import { buildCoachPrompt, compactContext } from './coachPrompt';
+import { validEvidenceRefs } from './contracts';
 
 const FALLBACK_QUESTIONS = [
   'What is the most important decision you are avoiding today, and what makes it difficult?',
@@ -48,6 +49,16 @@ function parseJson(text, fallback) {
   }
 }
 
+function contextFingerprint(value) {
+  const text = JSON.stringify(value || {}).slice(0, 12000);
+  let hash = 2166136261;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+
 async function structured(assignment, context, fallback, maxOutputTokens = 1200) {
   const prompt = buildCoachPrompt(
     `${assignment}
@@ -60,7 +71,12 @@ Return strict JSON only.`,
     const text = await askCoach(prompt, [{
       role: 'user',
       text: 'Return the requested JSON now.',
-    }], { maxOutputTokens });
+    }], {
+      maxOutputTokens,
+      responseFormat: 'json',
+      operationType: 'structured-session',
+      operationId: context?.operationId || `${context?.date || 'session'}:${assignment.slice(0, 36)}:${contextFingerprint(context)}`,
+    });
     return parseJson(text, fallback);
   } catch {
     return fallback;
@@ -68,11 +84,21 @@ Return strict JSON only.`,
 }
 
 export function nextCoachingTurn({ brief, mindDump, turns, questionNumber }) {
-  const fallbackQuestion = fallbackCoachingQuestion(turns, questionNumber);
+  const registry = brief?.evidenceRegistry || brief?.registry || [];
+  const fallbackEvidence = [...registry].sort((left, right) => (right.importance || 0) - (left.importance || 0))[0];
+  const fallbackQuestion = fallbackEvidence
+    ? `Looking at “${fallbackEvidence.summary}”, what is the most important change you can make today?`
+    : fallbackCoachingQuestion(turns, questionNumber);
   const fallback = {
     acknowledgement: '',
     theme: 'Priority and execution',
-    nextQuestion: questionNumber <= 12 ? fallbackQuestion : '',
+    nextQuestion: questionNumber <= 8 ? fallbackQuestion : '',
+    evidenceRefs: fallbackEvidence ? [fallbackEvidence.id] : [],
+    potentialImpact: 'Choose one observable adjustment for today.',
+    goalId: null,
+    interpretation: '',
+    emergingPattern: null,
+    possibleFollowUp: '',
     readyForReflection: questionNumber > 6,
   };
   return structured(
@@ -80,20 +106,25 @@ export function nextCoachingTurn({ brief, mindDump, turns, questionNumber }) {
 Ask exactly one adaptive question based on the latest answer and prepared evidence.
 Questions may examine priorities, emotions, energy, focus, avoidance, decisions, relationships, health, and goals.
 Do not ask more than one question. After six meaningful answers, readyForReflection may be true when the important issue is sufficiently understood.
+Use only evidence IDs present in brief.evidenceRegistry. A reference is required unless this is explicitly a current-state question.
 Return:
-{"acknowledgement":"one evidence-bound sentence or empty","theme":"short theme","nextQuestion":"one direct question or empty","readyForReflection":boolean}`,
+{"acknowledgement":"one evidence-bound sentence or empty","theme":"short theme","nextQuestion":"one direct question or empty","evidenceRefs":["valid id"],"potentialImpact":"decision or behavior this can change","goalId":"goal id or null","interpretation":"observation separated from inference","emergingPattern":null,"possibleFollowUp":"...","readyForReflection":boolean}`,
     { brief, mindDump, turns, questionNumber },
     fallback,
     500
   ).then((result) => {
     const readyForReflection = questionNumber > 6 && Boolean(result.readyForReflection);
+    const refs = validEvidenceRefs(result.evidenceRefs || (result.evidenceRef ? [result.evidenceRef] : []), registry);
     const repeated = !result.nextQuestion || turns.some(
       (turn) => questionSimilarity(result.nextQuestion, turn.question) >= 0.72
     );
+    const invalid = !refs.length || !String(result.potentialImpact || '').trim();
     return {
       ...result,
       readyForReflection,
-      nextQuestion: repeated && !readyForReflection
+      evidenceRefs: invalid ? fallback.evidenceRefs : refs,
+      potentialImpact: invalid ? fallback.potentialImpact : result.potentialImpact,
+      nextQuestion: (repeated || invalid) && !readyForReflection
         ? fallbackQuestion
         : result.nextQuestion,
     };
@@ -278,12 +309,20 @@ export function ensureWorkbookTasks(workbook, tasks = []) {
           || `Start at ${task.dueTime || 'the scheduled time'}, work for ${task.estimatedMinutes || 45} focused minutes, and record the concrete result before moving on.`,
         when: generated.when || task.dueTime || '',
         where: generated.where || '',
-        interruption: generated.interruption || '',
-        response: generated.response || '',
+        obstacle: generated.obstacle || generated.interruption || '',
+        ifObstacleThen: generated.ifObstacleThen || generated.response || '',
       };
     });
   return {
     ...workbook,
+    commitments: tasks.filter((task) => task.content?.trim()).map((task, index) => ({
+      id: String(task.taskId || `commitment-${index + 1}`),
+      label: task.content.trim(),
+      complete: Boolean((workbook.commitments || []).find((item) => (
+        String(item.id) === String(task.taskId || `commitment-${index + 1}`)
+        || normalizedTitle(item.label) === normalizedTitle(task.content)
+      ))?.complete),
+    })),
     successCriteria: [...taskCriteria, ...extraCriteria],
     actionPlans,
   };
@@ -294,14 +333,17 @@ export function createWorkbook(context) {
     focus: context.strategy?.focus || 'Protect meaningful work.',
     whyTodayMatters: context.strategy?.rationale || '',
     successCriteria: (context.tasks || []).map((task) => ({ label: task.content, complete: false })),
+    commitments: (context.tasks || []).map((task, index) => ({
+      id: String(task.taskId || `commitment-${index + 1}`), label: task.content, complete: false,
+    })),
     actionPlans: (context.tasks || []).map((task) => ({
       task: task.content,
       why: task.reason || '',
       briefPlan: `Start at ${task.dueTime || 'the scheduled time'}, protect ${task.estimatedMinutes || 45} focused minutes, and record the result.`,
       when: task.dueTime || '',
       where: '',
-      interruption: '',
-      response: '',
+      obstacle: '',
+      ifObstacleThen: '',
     })),
     habits: [
       { label: 'Exercise', complete: false },
@@ -324,13 +366,15 @@ export function createWorkbook(context) {
       { question: 'What evidence supported or challenged that thought today?', answer: '' },
       { question: 'What would you try differently tomorrow?', answer: '' },
     ],
+    journalPrompt: `What would acting in alignment with ${context.brief?.weeklyFocus?.title || context.primaryGoal?.title || 'your priorities'} look like today?`,
+    memoryCandidates: [],
     tomorrowNote: 'Tomorrow we will review the strategy, experiment, and what today’s evidence changed.',
   };
   return structured(
     `Generate a personalized Daily Coaching Workbook.
-It must contain: focus, why today matters, definition of success, implementation plan per major task, personalized habit checklist, one behavioral experiment, morning/afternoon/evening checkpoints, three tailored evening questions, and a note for tomorrow.
+It must contain: focus, why today matters, today's commitments, definition of success, implementation plan per major task, personalized habit checklist, one behavioral experiment, a unique journal prompt tied to evidence and weekly focus, morning/afternoon/evening checkpoints, three tailored evening questions, a note for tomorrow, and only durable evidence-backed memory candidates from the completed session.
 Return:
-{"focus":"...","whyTodayMatters":"...","successCriteria":[{"label":"...","complete":false}],"actionPlans":[{"task":"exact Todoist task","why":"...","briefPlan":"2-3 sentence execution plan","when":"...","where":"","interruption":"","response":""}],"habits":[{"label":"...","complete":false}],"experiment":{"instruction":"...","observe":["..."],"notes":""},"checkpoints":{"morning":{"prompt":"...","answer":""},"afternoon":{"prompt":"...","answer":""},"evening":{"prompt":"...","answer":""}},"eveningQuestions":[{"question":"...","answer":""}],"tomorrowNote":"..."}`,
+{"focus":"...","whyTodayMatters":"...","commitments":[{"id":"task id","label":"...","complete":false}],"successCriteria":[{"label":"...","complete":false}],"actionPlans":[{"task":"exact Todoist task","why":"...","briefPlan":"2-3 sentence execution plan","when":"...","where":"","obstacle":"","ifObstacleThen":""}],"habits":[{"label":"...","complete":false}],"experiment":{"instruction":"...","observe":["..."],"notes":""},"journalPrompt":"one tailored question","checkpoints":{"morning":{"prompt":"...","answer":""},"afternoon":{"prompt":"...","answer":""},"evening":{"prompt":"...","answer":""}},"eveningQuestions":[{"question":"...","answer":""}],"tomorrowNote":"...","memoryCandidates":[{"type":"value|preference|concern|aspiration|belief|relationship|habit|goal|event|pattern","content":"...","confidence":0.0,"evidenceRefs":["valid evidence id"]}]}`,
     context,
     fallback,
     1600

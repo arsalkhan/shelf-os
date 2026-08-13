@@ -26,14 +26,14 @@ test('goal forecast waits for fourteen days and two observations', () => {
   const insufficient = goalMetrics(goal, [
     { date: '2026-07-20', progress: 0.1 },
     { date: '2026-07-28', progress: 0.3 },
-  ]);
+  ], '2026-07-28');
   assert.equal(insufficient.forecastEligible, false);
   assert.equal(insufficient.predictedFinish, null);
 
   const eligible = goalMetrics(goal, [
     { date: '2026-07-01', progress: 0.1 },
     { date: '2026-07-20', progress: 0.3 },
-  ]);
+  ], '2026-07-20');
   assert.equal(eligible.forecastEligible, true);
   assert.ok(eligible.velocity > 0);
 });

@@ -1,9 +1,4 @@
-const REVENUE_FOCUS = /\b(7[\s-]*figure|seven[\s-]*figure|sales|revenue|monthly income)\b/i;
-
 export function goalFocusScore(goal) {
-  const text = `${goal?.title || ''} ${goal?.context || goal?.content || goal?.summary || ''}`;
-  if (/\b(7[\s-]*figure|seven[\s-]*figure)\b/i.test(text)) return 100;
-  if (REVENUE_FOCUS.test(text)) return 90;
   return Number(goal?.priority) || 0;
 }
 
@@ -11,8 +6,8 @@ export function sortGoalsByFocus(goals = []) {
   return [...goals]
     .map((goal) => ({
       ...goal,
-      isPrimary: goal.isPrimary || goalFocusScore(goal) === 100,
-      priority: Math.max(Number(goal.priority) || 0, goalFocusScore(goal)),
+      isPrimary: Boolean(goal.isPrimary),
+      priority: Number(goal.priority) || goalFocusScore(goal),
     }))
     .sort((left, right) => (
       (right.priority || 0) - (left.priority || 0)

@@ -13,9 +13,23 @@ import {
   where,
 } from 'firebase/firestore';
 import { db } from './firebase';
-import { format } from 'date-fns';
+import { getAuthToken } from './firebase';
+const todayKey = (now = new Date()) => new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit',
+}).format(now);
 
-const todayKey = () => format(new Date(), 'yyyy-MM-dd');
+async function saveDailyState(type, date, payload) {
+  const token = await getAuthToken();
+  const response = await fetch('/.netlify/functions/daily-state', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ type, date, payload }),
+  });
+  if (!response.ok) {
+    const result = await response.json().catch(() => ({}));
+    throw new Error(result.error || 'Could not save daily state');
+  }
+}
 
 // ---- Persona (values, mission, goals, habits, stats) ----
 export async function getPersona(uid) {
@@ -34,11 +48,8 @@ export async function getJournalEntry(uid, dateKey = todayKey()) {
 }
 
 export async function saveTodayJournalEntry(uid, entry) {
-  await setDoc(
-    doc(db, 'users', uid, 'journal', todayKey()),
-    { ...entry, date: todayKey(), updatedAt: new Date().toISOString() },
-    { merge: true }
-  );
+  if (!uid) throw new Error('Sign in required');
+  await saveDailyState('journal', todayKey(), entry);
 }
 
 export async function getRecentJournalEntries(uid, count = 14) {
@@ -49,7 +60,8 @@ export async function getRecentJournalEntries(uid, count = 14) {
 
 // ---- Daily history (SHELF minutes + tasks completed, for the Home history view) ----
 export async function saveDailySummary(uid, dateKey, summary) {
-  await setDoc(doc(db, 'users', uid, 'history', dateKey), summary, { merge: true });
+  if (!uid) throw new Error('Sign in required');
+  await saveDailyState('history', dateKey, summary);
 }
 
 export async function getHistory(uid, count = 30) {
@@ -127,16 +139,61 @@ export async function getWorkbook(uid, dateKey = todayKey()) {
   return snap.exists() ? snap.data() : null;
 }
 
+export async function getDream(uid, dateKey = todayKey()) {
+  const snap = await getDoc(doc(db, 'users', uid, 'dreams', dateKey));
+  return snap.exists() ? snap.data() : null;
+}
+
+export async function saveDream(uid, dateKey, narrative) {
+  if (dateKey !== todayKey()) throw new Error('Historical dreams are read-only');
+  if (!uid) throw new Error('Sign in required');
+  await saveDailyState('dream', dateKey, {
+    schemaVersion: 1,
+    narrative: String(narrative || '').slice(0, 12000),
+  });
+}
+
+export async function getWeeklyFocus(uid) {
+  const snap = await getDoc(doc(db, 'users', uid, 'meta', 'weeklyFocus'));
+  return snap.exists() ? snap.data() : null;
+}
+
+export async function overrideWeeklyFocus(goalId) {
+  const token = await getAuthToken();
+  const response = await fetch('/.netlify/functions/weekly-focus', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ goalId }),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || 'Could not update weekly focus');
+  return result.focus;
+}
+
+export async function getMemoryCandidates(uid, count = 30) {
+  const q = query(collection(db, 'users', uid, 'memoryCandidates'), orderBy('createdAt', 'desc'), limit(count));
+  const snap = await getDocs(q);
+  return snap.docs.map((item) => ({ id: item.id, ...item.data() }));
+}
+
 export async function saveWorkbook(uid, dateKey, workbook) {
-  const ref = doc(db, 'users', uid, 'workbooks', dateKey);
-  const current = await getDoc(ref);
-  if (current.exists() && current.data().closedAt) throw new Error('This workbook is closed');
-  await setDoc(ref, {
+  if (!uid) throw new Error('Sign in required');
+  await saveDailyState('workbook', dateKey, {
     ...workbook,
-    date: dateKey,
-    editable: true,
-    updatedAt: new Date().toISOString(),
-  }, { merge: true });
+  });
+}
+
+export async function reviewMemoryCandidate(candidateId, action, content = '') {
+  const token = await getAuthToken();
+  const response = await fetch('/.netlify/functions/memory-review', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ candidateId, action, content }),
+  });
+  if (!response.ok) {
+    const result = await response.json().catch(() => ({}));
+    throw new Error(result.error || 'Could not review memory');
+  }
 }
 
 export async function getRecentWorkbooks(uid, count = 14) {

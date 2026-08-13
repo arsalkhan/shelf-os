@@ -12,17 +12,15 @@ service cloud.firestore {
     }
 
     match /users/{uid}/journal/{date} {
-      allow read, create: if isOwner(uid);
-      allow update: if isOwner(uid)
-                    && resource.data.get('closedAt', null) == null
-                    && request.resource.data.get('closedAt', null) == null;
+      allow read: if isOwner(uid);
     }
 
     match /users/{uid}/workbooks/{date} {
-      allow read, create: if isOwner(uid);
-      allow update: if isOwner(uid)
-                    && resource.data.get('closedAt', null) == null
-                    && request.resource.data.get('closedAt', null) == null;
+      allow read: if isOwner(uid);
+    }
+
+    match /users/{uid}/dreams/{date} {
+      allow read: if isOwner(uid);
     }
 
     match /users/{uid}/healthDays/{date} {
@@ -40,7 +38,6 @@ service cloud.firestore {
     match /users/{uid}/{collectionName}/{document} {
       allow read, write: if isOwner(uid)
         && collectionName in [
-          'history',
           'visualizations',
           'visualizationEvidence'
         ];
@@ -58,7 +55,12 @@ service cloud.firestore {
           'memories',
           'actions',
           'dailyBriefs',
-          'progressViews'
+          'progressViews',
+          'history',
+          'weeklyFocus',
+          'memoryCandidates',
+          'dreamInsights',
+          'evidenceCorrections'
         ];
     }
 

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   IconActivity,
   IconArrowLeft,
@@ -27,6 +28,7 @@ import {
   getRecentReviews,
   getRecentWorkbooks,
   observeProgressView,
+  overrideWeeklyFocus,
   todayKey,
 } from '../lib/data';
 import { undoAgentAction } from '../lib/agents';
@@ -50,6 +52,7 @@ const AREA_COLORS = {
 };
 
 const progressMemory = new Map();
+const FutureVisualization = lazy(() => import('./Visualize'));
 
 function rangeFor(windowId, anchor) {
   if (windowId === 'month') return { start: subDays(anchor, 7), end: addDays(anchor, 24) };
@@ -130,6 +133,7 @@ function dateLabel(value) {
 
 export default function Progress() {
   const { uid } = useApp();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [windowId, setWindowId] = useState('year');
   const [anchor, setAnchor] = useState(new Date());
   const [record, setRecord] = useState(() => (
@@ -142,6 +146,7 @@ export default function Progress() {
   const [selectedId, setSelectedId] = useState('');
   const [selectedWorkbook, setSelectedWorkbook] = useState(null);
   const [actionError, setActionError] = useState('');
+  const [focusChoice, setFocusChoice] = useState('');
   const range = useMemo(() => rangeFor(windowId, anchor), [windowId, anchor]);
   const ticks = useMemo(() => ticksFor(windowId, range), [windowId, range]);
   const goals = useMemo(() => sortGoalsByFocus(record?.goals || []), [record?.goals]);
@@ -208,12 +213,46 @@ export default function Progress() {
     }
   }
 
+  async function setWeeklyFocus() {
+    if (!focusChoice) return;
+    setActionError('');
+    try {
+      const focus = await overrideWeeklyFocus(focusChoice);
+      setRecord((current) => ({
+        ...current,
+        weeklyFocus: focus,
+        goals: (current.goals || []).map((goal) => ({ ...goal, isPrimary: goal.id === focus.goalId })),
+      }));
+    } catch (error) {
+      setActionError(error.message || 'Could not update weekly focus');
+    }
+  }
+
+  const progressView = searchParams.get('view') === 'future' ? 'future' : 'evidence';
+  if (progressView === 'future') {
+    return (
+      <div className="progress-page page-frame">
+        <div className="timeline-window-tabs" aria-label="Progress view">
+          <button type="button" onClick={() => setSearchParams({})}>Evidence</button>
+          <button type="button" className="is-active">Future & journeys</button>
+        </div>
+        <Suspense fallback={<div className="experience-loading"><span /><p>Opening future view…</p></div>}>
+          <FutureVisualization />
+        </Suspense>
+      </div>
+    );
+  }
+
   return (
     <div className="progress-page page-frame">
       <header className="progress-title">
         <div><p>Trajectory, not productivity</p><h1>Progress</h1></div>
         <span><IconActivity size={14} /> Evidence through {record?.observedThrough || 'today'}</span>
       </header>
+      <div className="timeline-window-tabs" aria-label="Progress view">
+        <button type="button" className="is-active">Evidence</button>
+        <button type="button" onClick={() => setSearchParams({ view: 'future' })}>Future & journeys</button>
+      </div>
 
       <section className="goal-timeline-shell">
         <header className="timeline-toolbar">
@@ -285,6 +324,20 @@ export default function Progress() {
       </section>
 
       <section className="progress-evidence-grid">
+        <article>
+          <span><IconActivity size={17} /> Weekly focus</span>
+          <strong>{record?.weeklyFocus?.title || 'Awaiting next orchestration'}</strong>
+          <p>{record?.weeklyFocus?.objective || record?.weeklyFocus?.rationale?.[0] || 'One goal becomes primary while every goal remains tracked.'}</p>
+          {!!goals.length && (
+            <div className="timeline-navigation">
+              <select value={focusChoice} onChange={(event) => setFocusChoice(event.target.value)} aria-label="Override weekly focus">
+                <option value="">Choose override…</option>
+                {goals.map((goal) => <option value={goal.id} key={goal.id}>{goal.title}</option>)}
+              </select>
+              <button type="button" disabled={!focusChoice} onClick={setWeeklyFocus}>Set for this week</button>
+            </div>
+          )}
+        </article>
         <article>
           <span><IconBrain size={17} /> Agent preparation</span>
           <strong>{runs[0]?.stage === 'complete' ? 'Latest run complete' : 'Evidence accumulating'}</strong>

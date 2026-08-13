@@ -6,6 +6,7 @@ const FN = '/.netlify/functions/coach';
 const MAX_HISTORY_MESSAGES = 8;
 const MAX_MESSAGE_CHARS = 2000;
 const MAX_PERSONA_CHARS = 3500;
+const COACH_TIMEOUT_MS = 30000;
 const CORE_PERSONA_COLUMNS = new Set([
   'Mission',
   'Vision',
@@ -40,10 +41,14 @@ export async function askCoach(systemPrompt, messages, options = {}) {
   const res = await fetch(FN, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(COACH_TIMEOUT_MS),
     body: JSON.stringify({
       systemPrompt: truncate(systemPrompt, 16000),
       messages: compactMessages,
       maxOutputTokens: options.maxOutputTokens,
+      responseFormat: options.responseFormat || 'text',
+      operationType: options.operationType || 'coach-turn',
+      operationId: options.operationId || '',
     }),
   });
   if (!res.ok) {
