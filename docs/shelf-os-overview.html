@@ -1,0 +1,854 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SHELF OS — System Analysis & Run Report</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    :root {
+      --background: #0d0d0c;
+      --card: #161513;
+      --border: rgba(243, 239, 229, 0.12);
+      --card-border: rgba(243, 239, 229, 0.08);
+      --foreground: #f3efe5;
+      --muted-foreground: #a5a096;
+      --code-foreground: #e6cf94;
+      --primary: #c8a968;
+      --primary-foreground: #12110e;
+      --success: #79b88a;
+      --warning: #e0ad58;
+      --error: #e06c6c;
+      --chart-1: #c8a968;
+      --chart-2: #7db4d8;
+      --chart-3: #8bc39a;
+      --chart-4: #d89b72;
+      --chart-5: #b898d8;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --background: #f7f5f0;
+        --card: #ffffff;
+        --border: rgba(24, 22, 18, 0.12);
+        --card-border: rgba(24, 22, 18, 0.08);
+        --foreground: #181612;
+        --muted-foreground: #5f5b52;
+        --code-foreground: #7a5814;
+        --primary: #9c7426;
+        --primary-foreground: #ffffff;
+        --success: #247a46;
+        --warning: #a8680a;
+        --error: #c13b3b;
+        --chart-1: #9c7426;
+        --chart-2: #2b6e99;
+        --chart-3: #2c7a4b;
+        --chart-4: #b35a24;
+        --chart-5: #6f489e;
+      }
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+    .tab-btn[aria-selected="true"] {
+      background: var(--primary);
+      color: var(--primary-foreground);
+      border-color: var(--primary);
+    }
+    .tab-btn[aria-selected="false"] {
+      background: var(--card);
+      color: var(--muted-foreground);
+      border-color: var(--border);
+    }
+    .tab-btn[aria-selected="false"]:hover {
+      color: var(--foreground);
+      border-color: var(--primary);
+    }
+    .stage-btn[aria-pressed="true"],
+    .shelf-btn[aria-pressed="true"],
+    .filter-btn[aria-pressed="true"] {
+      background: var(--primary);
+      color: var(--primary-foreground);
+      border-color: var(--primary);
+    }
+    .stage-btn[aria-pressed="false"],
+    .shelf-btn[aria-pressed="false"],
+    .filter-btn[aria-pressed="false"] {
+      background: var(--background);
+      color: var(--foreground);
+      border-color: var(--border);
+    }
+    .stage-btn[aria-pressed="false"]:hover,
+    .shelf-btn[aria-pressed="false"]:hover,
+    .filter-btn[aria-pressed="false"]:hover {
+      border-color: var(--primary);
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
+  <div class="max-w-5xl mx-auto px-4 sm:px-6 py-6 space-y-6 min-w-0">
+
+    <!-- Header -->
+    <header class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 sm:p-6 space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+        <div class="space-y-1.5 min-w-0">
+          <div class="flex flex-wrap items-center gap-2 text-xs font-mono text-[var(--muted-foreground)]">
+            <span class="px-2 py-0.5 rounded-full border border-[var(--border)] bg-[var(--background)]">branch: feat/scope</span>
+            <span class="px-2 py-0.5 rounded-full border border-[var(--border)] bg-[var(--background)]">React 19 · Vite 8 · Tailwind 4</span>
+            <span class="px-2 py-0.5 rounded-full border border-[var(--border)] bg-[var(--background)]">Firebase + Netlify Functions</span>
+          </div>
+          <h1 class="text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--foreground)]">
+            SHELF OS — What It Does &amp; Live Run Report
+          </h1>
+          <p class="text-sm text-[var(--muted-foreground)] max-w-2xl leading-relaxed">
+            A single-user, mobile-first <strong class="text-[var(--foreground)]">Personal Life &amp; Coaching Operating System</strong> built around one guided daily coaching session, an evidence-grounded multi-agent midnight pipeline, an editable Daily Coaching Workbook, and real behavioral telemetry from Todoist, Toggl Track, Google Calendar, and Health logs.
+          </p>
+        </div>
+        <div class="shrink-0 flex flex-col gap-2 text-xs">
+          <div class="flex items-center gap-2 px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)]">
+            <span class="w-2 h-2 rounded-full bg-[var(--success)] shrink-0"></span>
+            <div class="min-w-0">
+              <div class="font-medium text-[var(--foreground)]">Dev Server Live</div>
+              <div class="font-mono text-[var(--muted-foreground)]">http://127.0.0.1:5173</div>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div class="px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)]">
+              <div class="text-[var(--muted-foreground)]">Tests</div>
+              <div class="font-mono font-semibold text-[var(--success)]">15/15 pass</div>
+            </div>
+            <div class="px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)]">
+              <div class="text-[var(--muted-foreground)]">Build</div>
+              <div class="font-mono font-semibold text-[var(--success)]">715ms OK</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Quick KPI strip -->
+      <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 pt-3 border-t border-[var(--card-border)]">
+        <div class="p-3 rounded-xl bg-[var(--background)] border border-[var(--card-border)]">
+          <div class="text-xs text-[var(--muted-foreground)]">Codebase Size</div>
+          <div class="text-lg font-semibold font-mono tabular-nums mt-0.5">9,163 <span class="text-xs font-normal text-[var(--muted-foreground)]">LOC</span></div>
+        </div>
+        <div class="p-3 rounded-xl bg-[var(--background)] border border-[var(--card-border)]">
+          <div class="text-xs text-[var(--muted-foreground)]">Session Flow</div>
+          <div class="text-lg font-semibold font-mono tabular-nums mt-0.5">10 <span class="text-xs font-normal text-[var(--muted-foreground)]">stages</span></div>
+        </div>
+        <div class="p-3 rounded-xl bg-[var(--background)] border border-[var(--card-border)]">
+          <div class="text-xs text-[var(--muted-foreground)]">Midnight Agents</div>
+          <div class="text-lg font-semibold font-mono tabular-nums mt-0.5">10 <span class="text-xs font-normal text-[var(--muted-foreground)]">specialists</span></div>
+        </div>
+        <div class="p-3 rounded-xl bg-[var(--background)] border border-[var(--card-border)]">
+          <div class="text-xs text-[var(--muted-foreground)]">Serverless APIs</div>
+          <div class="text-lg font-semibold font-mono tabular-nums mt-0.5">20 <span class="text-xs font-normal text-[var(--muted-foreground)]">functions</span></div>
+        </div>
+        <div class="col-span-2 sm:col-span-1 p-3 rounded-xl bg-[var(--background)] border border-[var(--card-border)]">
+          <div class="text-xs text-[var(--muted-foreground)]">AI Budget Cap</div>
+          <div class="text-lg font-semibold font-mono tabular-nums mt-0.5">15 <span class="text-xs font-normal text-[var(--muted-foreground)]">req/day</span></div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Navigation Tabs -->
+    <nav role="tablist" aria-label="Analysis sections" class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+      <button role="tab" aria-selected="true" data-tab="overview" class="tab-btn shrink-0 px-4 py-2 rounded-xl border text-xs font-medium transition-colors cursor-pointer">
+        1. Overview &amp; Architecture
+      </button>
+      <button role="tab" aria-selected="false" data-tab="session" class="tab-btn shrink-0 px-4 py-2 rounded-xl border text-xs font-medium transition-colors cursor-pointer">
+        2. 10-Stage Daily Session
+      </button>
+      <button role="tab" aria-selected="false" data-tab="agents" class="tab-btn shrink-0 px-4 py-2 rounded-xl border text-xs font-medium transition-colors cursor-pointer">
+        3. Agents &amp; Focus Simulator
+      </button>
+      <button role="tab" aria-selected="false" data-tab="surface" class="tab-btn shrink-0 px-4 py-2 rounded-xl border text-xs font-medium transition-colors cursor-pointer">
+        4. Pages, APIs &amp; Stack
+      </button>
+      <button role="tab" aria-selected="false" data-tab="run" class="tab-btn shrink-0 px-4 py-2 rounded-xl border text-xs font-medium transition-colors cursor-pointer">
+        5. Run Results &amp; Gaps
+      </button>
+    </nav>
+
+    <!-- TAB 1: OVERVIEW -->
+    <section id="panel-overview" class="tab-panel space-y-5">
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-2">
+          <div class="text-xs font-mono uppercase tracking-wider text-[var(--primary)]">Midnight · Asia/Karachi</div>
+          <h2 class="text-base font-semibold">1. Evidence Preparation</h2>
+          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+            A cron job (<code class="font-mono text-[var(--code-foreground)]">0 19 * * * UTC</code>) closes yesterday’s journal &amp; workbook, pulls real execution data from Todoist, Toggl, Google Calendar, and Health logs, freezes an immutable <code class="font-mono text-[var(--code-foreground)]">dailyEvidence</code> snapshot, and runs 10 specialist agents to prepare today’s brief.
+          </p>
+        </div>
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-2">
+          <div class="text-xs font-mono uppercase tracking-wider text-[var(--primary)]">Morning · Guided Session</div>
+          <h2 class="text-base font-semibold">2. Evidence-Cited Coaching</h2>
+          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+            Instead of a blank chat box, you walk through 10 structured stages: voice-enabled mind dump &amp; dream log, evidence review, 6–8 deep CBT-style questions powered by Gemini, weekly focus goal alignment, backlog triage, and confirmed Todoist task sync.
+          </p>
+        </div>
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-2">
+          <div class="text-xs font-mono uppercase tracking-wider text-[var(--primary)]">All Day · Execution Loop</div>
+          <h2 class="text-base font-semibold">3. Workbook, Time &amp; Forecast</h2>
+          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+            Session outputs materialize into an editable Daily Coaching Workbook (action plans, if-then obstacle responses, habits, evening CBT check-in). Throughout the day, a sticky Toggl timer tracks S.H.E.L.F. balance while Progress forecasts goal finish dates.
+          </p>
+        </div>
+      </div>
+
+      <!-- Interactive S.H.E.L.F. Explorer -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <h2 class="text-base font-semibold">The S.H.E.L.F. Life Framework</h2>
+            <p class="text-xs text-[var(--muted-foreground)]">Click a pillar to see how tasks and Toggl time entries are automatically classified (<code class="font-mono text-[var(--code-foreground)]">src/lib/shelf.js</code>).</p>
+          </div>
+          <div class="flex flex-wrap gap-1.5" id="shelf-buttons"></div>
+        </div>
+        <div id="shelf-detail" class="p-4 rounded-xl bg-[var(--background)] border border-[var(--card-border)] space-y-2"></div>
+      </div>
+
+      <!-- Architecture Diagram -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-3">
+        <div>
+          <h2 class="text-base font-semibold">System Architecture</h2>
+          <p class="text-xs text-[var(--muted-foreground)]">
+            Client mutations to historical/protected collections are blocked by Firestore rules and funneled through verified Netlify Functions.
+          </p>
+        </div>
+        <div class="w-full overflow-x-auto">
+          <svg viewBox="0 0 880 340" class="w-full min-w-[680px] h-auto" role="img" aria-label="SHELF OS architecture diagram">
+            <defs>
+              <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted-foreground)"></path>
+              </marker>
+            </defs>
+
+            <rect x="16" y="20" width="240" height="300" rx="14" fill="var(--background)" stroke="var(--border)" stroke-width="1.5" />
+            <text x="32" y="46" fill="var(--primary)" font-size="12" font-weight="700" font-family="monospace">REACT 19 SPA (MOBILE-FIRST)</text>
+            <rect x="32" y="62" width="208" height="40" rx="8" fill="var(--card)" stroke="var(--card-border)" />
+            <text x="44" y="80" fill="var(--foreground)" font-size="12" font-weight="600">Session (10 stages + Workbook)</text>
+            <text x="44" y="95" fill="var(--muted-foreground)" font-size="12">VoiceTextarea · sessionCoach</text>
+
+            <rect x="32" y="112" width="208" height="40" rx="8" fill="var(--card)" stroke="var(--card-border)" />
+            <text x="44" y="130" fill="var(--foreground)" font-size="12" font-weight="600">Calendar (Planned vs Actual)</text>
+            <text x="44" y="145" fill="var(--muted-foreground)" font-size="12">Todoist · Toggl · Google Cal</text>
+
+            <rect x="32" y="162" width="208" height="40" rx="8" fill="var(--card)" stroke="var(--card-border)" />
+            <text x="44" y="180" fill="var(--foreground)" font-size="12" font-weight="600">Progress &amp; Persona Board</text>
+            <text x="44" y="195" fill="var(--muted-foreground)" font-size="12">Forecasts · Undo · Memory Review</text>
+
+            <rect x="32" y="212" width="208" height="40" rx="8" fill="var(--card)" stroke="var(--card-border)" />
+            <text x="44" y="230" fill="var(--foreground)" font-size="12" font-weight="600">Global TimerBar &amp; Tasks</text>
+            <text x="44" y="245" fill="var(--muted-foreground)" font-size="12">Live Toggl timer + SHELF relabel</text>
+
+            <rect x="32" y="264" width="208" height="40" rx="8" fill="var(--card)" stroke="var(--primary)" stroke-dasharray="4 3" />
+            <text x="44" y="282" fill="var(--foreground)" font-size="12" font-weight="600">Single-User Firebase Auth</text>
+            <text x="44" y="297" fill="var(--muted-foreground)" font-size="12">JWT bearer + ALLOWED_USER_UID</text>
+
+            <rect x="316" y="20" width="260" height="300" rx="14" fill="var(--background)" stroke="var(--border)" stroke-width="1.5" />
+            <text x="332" y="46" fill="var(--chart-2)" font-size="12" font-weight="700" font-family="monospace">NETLIFY FUNCTIONS (20 FILES)</text>
+
+            <rect x="332" y="62" width="228" height="44" rx="8" fill="var(--card)" stroke="var(--card-border)" />
+            <text x="344" y="81" fill="var(--foreground)" font-size="12" font-weight="600">coach.js + _geminiBudget.js</text>
+            <text x="344" y="97" fill="var(--muted-foreground)" font-size="12">15 req/day cap · SHA-256 cache</text>
+
+            <rect x="332" y="116" width="228" height="52" rx="8" fill="var(--card)" stroke="var(--card-border)" />
+            <text x="344" y="135" fill="var(--foreground)" font-size="12" font-weight="600">midnight → orchestrate-bg</text>
+            <text x="344" y="151" fill="var(--muted-foreground)" font-size="12">10 agents · _evidenceAnalysis</text>
+            <text x="344" y="164" fill="var(--muted-foreground)" font-size="12">Backlog + Weekly Focus scoring</text>
+
+            <rect x="332" y="178" width="228" height="52" rx="8" fill="var(--card)" stroke="var(--card-border)" />
+            <text x="344" y="197" fill="var(--foreground)" font-size="12" font-weight="600">daily-state · memory-review</text>
+            <text x="344" y="213" fill="var(--muted-foreground)" font-size="12">weekly-focus · agent-control</text>
+            <text x="344" y="226" fill="var(--muted-foreground)" font-size="12">Enforces Karachi day lock (409)</text>
+
+            <rect x="332" y="240" width="228" height="64" rx="8" fill="var(--card)" stroke="var(--card-border)" />
+            <text x="344" y="259" fill="var(--foreground)" font-size="12" font-weight="600">External Proxies &amp; Webhooks</text>
+            <text x="344" y="275" fill="var(--muted-foreground)" font-size="12">todoist (+undo) · toggl · health-ingest</text>
+            <text x="344" y="291" fill="var(--muted-foreground)" font-size="12">calendar-api · google-oauth-*</text>
+
+            <rect x="636" y="20" width="228" height="145" rx="14" fill="var(--background)" stroke="var(--border)" stroke-width="1.5" />
+            <text x="652" y="46" fill="var(--chart-3)" font-size="12" font-weight="700" font-family="monospace">FIRESTORE (20+ COLLS)</text>
+            <text x="652" y="70" fill="var(--foreground)" font-size="12">dailyEvidence · dailyBriefs</text>
+            <text x="652" y="89" fill="var(--foreground)" font-size="12">journal · workbooks · dreams</text>
+            <text x="652" y="108" fill="var(--foreground)" font-size="12">goals · habits · progressViews</text>
+            <text x="652" y="127" fill="var(--foreground)" font-size="12">memoryCandidates · memories</text>
+            <text x="652" y="146" fill="var(--muted-foreground)" font-size="12">geminiUsage · actions · weeklyFocus</text>
+
+            <rect x="636" y="180" width="228" height="140" rx="14" fill="var(--background)" stroke="var(--border)" stroke-width="1.5" />
+            <text x="652" y="206" fill="var(--chart-4)" font-size="12" font-weight="700" font-family="monospace">EXTERNAL SERVICES</text>
+            <text x="652" y="230" fill="var(--foreground)" font-size="12">Gemini 3.5 / 2.5 Flash API</text>
+            <text x="652" y="251" fill="var(--foreground)" font-size="12">Todoist REST API (tasks)</text>
+            <text x="652" y="272" fill="var(--foreground)" font-size="12">Toggl Track API (timers)</text>
+            <text x="652" y="293" fill="var(--foreground)" font-size="12">Google Calendar + Apple Health</text>
+
+            <line x1="256" y1="115" x2="314" y2="115" stroke="var(--muted-foreground)" stroke-width="1.5" marker-end="url(#arrow)" />
+            <line x1="256" y1="210" x2="314" y2="210" stroke="var(--muted-foreground)" stroke-width="1.5" marker-end="url(#arrow)" />
+            <line x1="576" y1="105" x2="634" y2="95" stroke="var(--muted-foreground)" stroke-width="1.5" marker-end="url(#arrow)" />
+            <line x1="576" y1="255" x2="634" y2="255" stroke="var(--muted-foreground)" stroke-width="1.5" marker-end="url(#arrow)" />
+            <path d="M 256 290 C 290 330, 595 335, 634 140" fill="none" stroke="var(--muted-foreground)" stroke-width="1.2" stroke-dasharray="4 4" marker-end="url(#arrow)" />
+            <text x="372" y="334" fill="var(--muted-foreground)" font-size="12">Direct read-only Firestore subscriptions</text>
+          </svg>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: 10-STAGE DAILY SESSION -->
+    <section id="panel-session" class="tab-panel hidden space-y-5">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <h2 class="text-base font-semibold">Interactive 10-Stage Guided Coaching Session</h2>
+            <p class="text-xs text-[var(--muted-foreground)]">
+              Powered by <code class="font-mono text-[var(--code-foreground)]">src/pages/Session.jsx</code> (921 LOC) &amp; <code class="font-mono text-[var(--code-foreground)]">src/lib/sessionCoach.js</code>. Click any stage to inspect what happens under the hood.
+            </p>
+          </div>
+          <span class="text-xs font-mono text-[var(--muted-foreground)]">schemaVersion: 5</span>
+        </div>
+
+        <div id="stage-stepper" class="grid grid-cols-2 sm:grid-cols-5 gap-2"></div>
+
+        <div id="stage-detail" class="p-5 rounded-xl bg-[var(--background)] border border-[var(--card-border)] space-y-3"></div>
+
+        <div class="flex items-center justify-between pt-2">
+          <button id="stage-prev" class="px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs font-medium hover:border-[var(--primary)] cursor-pointer">← Previous Stage</button>
+          <span id="stage-counter" class="text-xs font-mono text-[var(--muted-foreground)]">Stage 1 of 10</span>
+          <button id="stage-next" class="px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs font-medium hover:border-[var(--primary)] cursor-pointer">Next Stage →</button>
+        </div>
+      </div>
+
+      <!-- Daily Workbook Sections -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base font-semibold">Daily Coaching Workbook (Execution Mode)</h2>
+            <p class="text-xs text-[var(--muted-foreground)]">Generated at stage 10 via <code class="font-mono text-[var(--code-foreground)]">DailyWorkbook.jsx</code>; editable all day, then permanently locked at midnight Karachi time.</p>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+          <div class="p-3 rounded-xl bg-[var(--background)] border border-[var(--card-border)]">
+            <div class="font-semibold text-[var(--foreground)]">1. Health Signal</div>
+            <p class="text-[var(--muted-foreground)] mt-1">Sleep minutes, sleep quality, energy, mood, and exercise minutes synced to <code class="font-mono">healthDays/{date}</code>.</p>
+          </div>
+          <div class="p-3 rounded-xl bg-[var(--background)] border border-[var(--card-border)]">
+            <div class="font-semibold text-[var(--foreground)]">2. Why Today Matters</div>
+            <p class="text-[var(--muted-foreground)] mt-1">Connects today’s strategy to the weekly focus goal and Persona mission.</p>
+          </div>
+          <div class="p-3 rounded-xl bg-[var(--background)] border border-[var(--card-border)]">
+            <div class="font-semibold text-[var(--foreground)]">3. Commitments &amp; Success</div>
+            <p class="text-[var(--muted-foreground)] mt-1">Interactive checkboxes mapped directly from confirmed Todoist commitments.</p>
+          </div>
+          <div class="p-3 rounded-xl bg-[var(--background)] border border-[var(--card-border)]">
+            <div class="font-semibold text-[var(--foreground)]">4. Implementation Intentions</div>
+            <p class="text-[var(--muted-foreground)] mt-1">Per-task Why, Plan, When, Where, Expected Obstacle, and If-Then Response.</p>
+          </div>
+          <div class="p-3 rounded-xl bg-[var(--background)] border border-[var(--card-border)]">
+            <div class="font-semibold text-[var(--foreground)]">5. Habit Checklist &amp; Experiment</div>
+            <p class="text-[var(--muted-foreground)] mt-1">Daily habits plus a coach-designed behavioral experiment with observation notes.</p>
+          </div>
+          <div class="p-3 rounded-xl bg-[var(--background)] border border-[var(--card-border)]">
+            <div class="font-semibold text-[var(--foreground)]">6. Checkpoints &amp; Evening CBT</div>
+            <p class="text-[var(--muted-foreground)] mt-1">Morning/afternoon/evening prompts, 3 CBT reflection questions, and a tomorrow note.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: AGENTS & SIMULATOR -->
+    <section id="panel-agents" class="tab-panel hidden space-y-5">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <h2 class="text-base font-semibold">Live Weekly Focus Scoring Simulator</h2>
+            <p class="text-xs text-[var(--muted-foreground)]">
+              Exact deterministic formula from <code class="font-mono text-[var(--code-foreground)]">src/lib/weeklyFocus.js</code> (max 100 pts) that chooses which goal anchors your week.
+            </p>
+          </div>
+          <div class="flex items-baseline gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--background)] border border-[var(--border)]">
+            <span class="text-xs text-[var(--muted-foreground)]">Score</span>
+            <span id="sim-total" class="text-xl font-bold font-mono tabular-nums text-[var(--primary)]">67</span>
+            <span class="text-xs font-mono text-[var(--muted-foreground)]">/ 100</span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="space-y-3 p-4 rounded-xl bg-[var(--background)] border border-[var(--card-border)] text-xs">
+            <label class="block space-y-1">
+              <div class="flex justify-between">
+                <span class="text-[var(--foreground)]">Days Until Target Deadline (0–30 pts)</span>
+                <span id="val-days" class="font-mono text-[var(--primary)]">14 days</span>
+              </div>
+              <input id="in-days" type="range" min="0" max="80" value="14" class="w-full accent-[var(--primary)]" />
+            </label>
+            <label class="block space-y-1">
+              <div class="flex justify-between">
+                <span class="text-[var(--foreground)]">Strategic Importance (0–20 pts)</span>
+                <span id="val-strat" class="font-mono text-[var(--primary)]">15 / 20</span>
+              </div>
+              <input id="in-strat" type="range" min="0" max="20" value="15" class="w-full accent-[var(--primary)]" />
+            </label>
+            <label class="block space-y-1">
+              <div class="flex justify-between">
+                <span class="text-[var(--foreground)]">Downstream Blocked Goals (0–15 pts)</span>
+                <span id="val-blocks" class="font-mono text-[var(--primary)]">1 goal</span>
+              </div>
+              <input id="in-blocks" type="range" min="0" max="4" value="1" class="w-full accent-[var(--primary)]" />
+            </label>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+              <label class="flex items-center gap-2 p-2 rounded-lg border border-[var(--border)] bg-[var(--card)] cursor-pointer">
+                <input id="in-stalled" type="checkbox" checked class="accent-[var(--primary)]" />
+                <span>Stalled (+25)</span>
+              </label>
+              <label class="flex items-center gap-2 p-2 rounded-lg border border-[var(--border)] bg-[var(--card)] cursor-pointer">
+                <input id="in-notask" type="checkbox" checked class="accent-[var(--primary)]" />
+                <span>No recent task (+7)</span>
+              </label>
+              <label class="flex items-center gap-2 p-2 rounded-lg border border-[var(--border)] bg-[var(--card)] cursor-pointer">
+                <input id="in-notime" type="checkbox" class="accent-[var(--primary)]" />
+                <span>0 SHELF mins (+3)</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="p-4 rounded-xl bg-[var(--background)] border border-[var(--card-border)] flex flex-col justify-between space-y-3">
+            <div class="space-y-2">
+              <div class="text-xs font-semibold text-[var(--foreground)]">Score Breakdown</div>
+              <div class="w-full h-3 rounded-full bg-[var(--card)] border border-[var(--card-border)] overflow-hidden">
+                <div id="sim-bar" class="h-full bg-[var(--primary)] transition-all duration-200" style="width: 67%"></div>
+              </div>
+              <ul id="sim-rationale" class="space-y-1.5 text-xs text-[var(--muted-foreground)] pt-2 list-disc list-inside"></ul>
+            </div>
+            <div class="text-xs text-[var(--muted-foreground)] pt-2 border-t border-[var(--card-border)]">
+              Users can override the chosen goal manually via <code class="font-mono text-[var(--code-foreground)]">POST /.netlify/functions/weekly-focus</code>.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <h2 class="text-base font-semibold">10 Registered Midnight Agents</h2>
+            <p class="text-xs text-[var(--muted-foreground)]">Defined in <code class="font-mono text-[var(--code-foreground)]">netlify/functions/_orchestrator.js</code>; each writes structured envelopes to <code class="font-mono text-[var(--code-foreground)]">agentRuns/{runId}/outputs/{agent}</code>.</p>
+          </div>
+          <div class="flex flex-wrap gap-1.5" id="agent-filters">
+            <button data-filter="all" aria-pressed="true" class="filter-btn px-3 py-1 rounded-lg border text-xs cursor-pointer">All (10)</button>
+            <button data-filter="daily" aria-pressed="false" class="filter-btn px-3 py-1 rounded-lg border text-xs cursor-pointer">Daily (6)</button>
+            <button data-filter="gated" aria-pressed="false" class="filter-btn px-3 py-1 rounded-lg border text-xs cursor-pointer">Gated (2)</button>
+            <button data-filter="boundary" aria-pressed="false" class="filter-btn px-3 py-1 rounded-lg border text-xs cursor-pointer">Weekly / Monthly (2)</button>
+          </div>
+        </div>
+        <div id="agents-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+      </div>
+
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-3">
+        <h2 class="text-base font-semibold">Engineering Guardrails &amp; Evidence Rules</h2>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+          <div class="p-3.5 rounded-xl bg-[var(--background)] border border-[var(--card-border)] space-y-1">
+            <div class="font-semibold text-[var(--foreground)]">Strict Evidence Citation</div>
+            <p class="text-[var(--muted-foreground)]">Coaching questions are validated against <code class="font-mono">buildEvidenceRegistry()</code> (max 40 items / 700 KB); uncited questions are rejected.</p>
+          </div>
+          <div class="p-3.5 rounded-xl bg-[var(--background)] border border-[var(--card-border)] space-y-1">
+            <div class="font-semibold text-[var(--foreground)]">Karachi Midnight Locking</div>
+            <p class="text-[var(--muted-foreground)]"><code class="font-mono">firestore.rules</code> makes journal, workbooks &amp; dreams read-only on client; <code class="font-mono">daily-state.js</code> blocks past dates with HTTP 409 <code class="font-mono">DAY_LOCKED</code>.</p>
+          </div>
+          <div class="p-3.5 rounded-xl bg-[var(--background)] border border-[var(--card-border)] space-y-1">
+            <div class="font-semibold text-[var(--foreground)]">15 Req/Day Gemini Ledger</div>
+            <p class="text-[var(--muted-foreground)]">Atomic Firestore transactions in <code class="font-mono">_geminiBudget.js</code> cap daily AI calls and cache results by SHA-256 operation ID.</p>
+          </div>
+          <div class="p-3.5 rounded-xl bg-[var(--background)] border border-[var(--card-border)] space-y-1">
+            <div class="font-semibold text-[var(--foreground)]">Human Memory Approval</div>
+            <p class="text-[var(--muted-foreground)]">Session insights land in <code class="font-mono">memoryCandidates</code> as <code class="font-mono">pending</code> and only enter <code class="font-mono">memories</code> after explicit approval via <code class="font-mono">memory-review.js</code>.</p>
+          </div>
+          <div class="p-3.5 rounded-xl bg-[var(--background)] border border-[var(--card-border)] space-y-1">
+            <div class="font-semibold text-[var(--foreground)]">Backlog Intelligence</div>
+            <p class="text-[var(--muted-foreground)]">Classifies Todoist tasks into <code class="font-mono">recurring</code>, <code class="font-mono">postponed_pattern</code> (≥2 pushes), <code class="font-mono">overdue</code>, <code class="font-mono">stale_undated</code> (≥14d), or <code class="font-mono">active</code>.</p>
+          </div>
+          <div class="p-3.5 rounded-xl bg-[var(--background)] border border-[var(--card-border)] space-y-1">
+            <div class="font-semibold text-[var(--foreground)]">Safe Todoist Mutations</div>
+            <p class="text-[var(--muted-foreground)]">Reschedule-before-create discipline, blocks collaborative/shared projects, logs an audit trail, and supports 1-click undo of recent actions.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: PAGES, APIS & STACK -->
+    <section id="panel-surface" class="tab-panel hidden space-y-5">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-3">
+        <h2 class="text-base font-semibold">Frontend Routes &amp; Legacy Pages</h2>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="border-b border-[var(--border)] text-[var(--muted-foreground)]">
+                <th class="py-2 pr-3 font-medium">Route / File</th>
+                <th class="py-2 pr-3 font-medium">Status</th>
+                <th class="py-2 pr-3 font-medium">Nav</th>
+                <th class="py-2 font-medium">What It Does</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-[var(--card-border)]">
+              <tr>
+                <td class="py-2.5 pr-3 font-mono text-[var(--foreground)]">/ · Session.jsx</td>
+                <td class="py-2.5 pr-3"><span class="px-2 py-0.5 rounded-full bg-[var(--background)] border border-[var(--border)] text-[var(--success)]">Active</span></td>
+                <td class="py-2.5 pr-3 text-[var(--muted-foreground)]">Bottom Nav</td>
+                <td class="py-2.5 text-[var(--muted-foreground)]">10-stage daily coaching session, backlog triage, Todoist sync, and Daily Coaching Workbook.</td>
+              </tr>
+              <tr>
+                <td class="py-2.5 pr-3 font-mono text-[var(--foreground)]">/calendar · Calendar.jsx</td>
+                <td class="py-2.5 pr-3"><span class="px-2 py-0.5 rounded-full bg-[var(--background)] border border-[var(--border)] text-[var(--success)]">Active</span></td>
+                <td class="py-2.5 pr-3 text-[var(--muted-foreground)]">Bottom Nav</td>
+                <td class="py-2.5 text-[var(--muted-foreground)]">Side-by-side planned (Google Calendar + Todoist) vs actual (Toggl Track) day timeline.</td>
+              </tr>
+              <tr>
+                <td class="py-2.5 pr-3 font-mono text-[var(--foreground)]">/progress · Progress.jsx</td>
+                <td class="py-2.5 pr-3"><span class="px-2 py-0.5 rounded-full bg-[var(--background)] border border-[var(--border)] text-[var(--success)]">Active</span></td>
+                <td class="py-2.5 pr-3 text-[var(--muted-foreground)]">Bottom Nav</td>
+                <td class="py-2.5 text-[var(--muted-foreground)]">Goal trajectory timelines, finish forecasts, SHELF balance, agent run logs, Todoist undo, workbook archive.</td>
+              </tr>
+              <tr>
+                <td class="py-2.5 pr-3 font-mono text-[var(--foreground)]">/persona · Persona.jsx</td>
+                <td class="py-2.5 pr-3"><span class="px-2 py-0.5 rounded-full bg-[var(--background)] border border-[var(--border)] text-[var(--success)]">Active</span></td>
+                <td class="py-2.5 pr-3 text-[var(--muted-foreground)]">Account Menu</td>
+                <td class="py-2.5 text-[var(--muted-foreground)]">Kanban life board (Mission, Vision, Values, Goals, Habits, Projects, People, Beliefs) + pending memory review.</td>
+              </tr>
+              <tr>
+                <td class="py-2.5 pr-3 font-mono text-[var(--foreground)]">/tasks · Tasks.jsx</td>
+                <td class="py-2.5 pr-3"><span class="px-2 py-0.5 rounded-full bg-[var(--background)] border border-[var(--border)] text-[var(--success)]">Active</span></td>
+                <td class="py-2.5 pr-3 text-[var(--muted-foreground)]">Direct Route</td>
+                <td class="py-2.5 text-[var(--muted-foreground)]">Todoist task CRUD alongside local-only side tasks.</td>
+              </tr>
+              <tr>
+                <td class="py-2.5 pr-3 font-mono text-[var(--muted-foreground)]">Home · Journal · Coach · Visualize</td>
+                <td class="py-2.5 pr-3"><span class="px-2 py-0.5 rounded-full bg-[var(--background)] border border-[var(--border)] text-[var(--warning)]">Orphaned</span></td>
+                <td class="py-2.5 pr-3 text-[var(--muted-foreground)]">Redirected</td>
+                <td class="py-2.5 text-[var(--muted-foreground)]">Still present in <code class="font-mono">src/pages/</code> (1,560 LOC total), but unrouted; <code class="font-mono">/visualize</code> redirects to <code class="font-mono">/progress?view=future</code>.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-3">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <h2 class="text-base font-semibold">Netlify Serverless Functions (20 files)</h2>
+            <p class="text-xs text-[var(--muted-foreground)]">Filter by category to inspect every endpoint and internal server module.</p>
+          </div>
+          <div class="flex flex-wrap gap-1.5" id="fn-filters">
+            <button data-fn="all" aria-pressed="true" class="filter-btn px-2.5 py-1 rounded-lg border text-xs cursor-pointer">All</button>
+            <button data-fn="ai" aria-pressed="false" class="filter-btn px-2.5 py-1 rounded-lg border text-xs cursor-pointer">AI &amp; Orchestrator</button>
+            <button data-fn="state" aria-pressed="false" class="filter-btn px-2.5 py-1 rounded-lg border text-xs cursor-pointer">Protected State</button>
+            <button data-fn="integrations" aria-pressed="false" class="filter-btn px-2.5 py-1 rounded-lg border text-xs cursor-pointer">Integrations</button>
+            <button data-fn="infra" aria-pressed="false" class="filter-btn px-2.5 py-1 rounded-lg border text-xs cursor-pointer">Auth &amp; Utils</button>
+          </div>
+        </div>
+        <div id="fn-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5"></div>
+      </div>
+    </section>
+
+    <!-- TAB 5: RUN RESULTS & GAPS -->
+    <section id="panel-run" class="tab-panel hidden space-y-5">
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-base font-semibold">Live Execution Verification</h2>
+            <span class="text-xs font-mono text-[var(--success)]">All Passed</span>
+          </div>
+          <div class="space-y-2.5 text-xs">
+            <div class="p-3 rounded-xl bg-[var(--background)] border border-[var(--card-border)] flex items-start justify-between gap-2">
+              <div>
+                <div class="font-mono font-semibold text-[var(--foreground)]">npm run dev -- --host 127.0.0.1</div>
+                <div class="text-[var(--muted-foreground)] mt-0.5">Vite v8.1.5 ready in 403ms · Verified HTTP 200 (784B HTML shell) at <code class="font-mono">http://127.0.0.1:5173/</code></div>
+              </div>
+              <span class="shrink-0 font-mono text-[var(--success)]">LIVE</span>
+            </div>
+            <div class="p-3 rounded-xl bg-[var(--background)] border border-[var(--card-border)] flex items-start justify-between gap-2">
+              <div>
+                <div class="font-mono font-semibold text-[var(--foreground)]">npm test</div>
+                <div class="text-[var(--muted-foreground)] mt-0.5">15 passed, 0 failed, 3 skipped (287ms). Skipped tests are Firestore security-rule tests needing <code class="font-mono">npm run test:rules</code> emulator.</div>
+              </div>
+              <span class="shrink-0 font-mono text-[var(--success)]">15/15</span>
+            </div>
+            <div class="p-3 rounded-xl bg-[var(--background)] border border-[var(--card-border)] flex items-start justify-between gap-2">
+              <div>
+                <div class="font-mono font-semibold text-[var(--foreground)]">npm run build</div>
+                <div class="text-[var(--muted-foreground)] mt-0.5">6,549 modules built in 715ms. Output: <code class="font-mono">index.js</code> (1,024 kB / 307 kB gzip), <code class="font-mono">index.css</code> (132 kB), <code class="font-mono">Visualize.js</code> (24.5 kB).</div>
+              </div>
+              <span class="shrink-0 font-mono text-[var(--success)]">OK</span>
+            </div>
+            <div class="p-3 rounded-xl bg-[var(--background)] border border-[var(--card-border)] flex items-start justify-between gap-2">
+              <div>
+                <div class="font-mono font-semibold text-[var(--foreground)]">npm run lint (oxlint)</div>
+                <div class="text-[var(--muted-foreground)] mt-0.5">0 errors, 1 warning across 64 files in 11ms (<code class="font-mono">AppContext.jsx:60</code> fast-refresh export warning).</div>
+              </div>
+              <span class="shrink-0 font-mono text-[var(--warning)]">1 WARN</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-3">
+          <h2 class="text-base font-semibold">Passing Unit Test Coverage (15 tests)</h2>
+          <ul class="space-y-1.5 text-xs text-[var(--muted-foreground)]">
+            <li class="flex gap-2"><span class="text-[var(--success)]">✓</span> Karachi day boundaries close at local midnight</li>
+            <li class="flex gap-2"><span class="text-[var(--success)]">✓</span> Stable IDs are deterministic</li>
+            <li class="flex gap-2"><span class="text-[var(--success)]">✓</span> Goal forecast waits for 14 days &amp; 2 observations</li>
+            <li class="flex gap-2"><span class="text-[var(--success)]">✓</span> Agent registry exposes 10 specialists with boundary reviews</li>
+            <li class="flex gap-2"><span class="text-[var(--success)]">✓</span> Health CSV parses quoted notes &amp; rejects unsafe ranges (2 tests)</li>
+            <li class="flex gap-2"><span class="text-[var(--success)]">✓</span> Questions must cite an existing evidence registry ID</li>
+            <li class="flex gap-2"><span class="text-[var(--success)]">✓</span> Todoist analysis distinguishes recurring vs postponed patterns</li>
+            <li class="flex gap-2"><span class="text-[var(--success)]">✓</span> Workbook summaries retain commitments &amp; obstacle responses</li>
+            <li class="flex gap-2"><span class="text-[var(--success)]">✓</span> Weekly focus is deterministic, Monday-bound &amp; keeps other goals (2 tests)</li>
+            <li class="flex gap-2"><span class="text-[var(--success)]">✓</span> Memory candidates are bounded and remain pending</li>
+            <li class="flex gap-2"><span class="text-[var(--success)]">✓</span> Dream themes require recurrence across prior dates (2 tests)</li>
+            <li class="flex gap-2"><span class="text-[var(--success)]">✓</span> Evidence documents enforce a 700 KB serialized ceiling</li>
+            <li class="flex gap-2 text-[var(--warning)]"><span>–</span> 3 Firestore rules tests skipped (require Firebase emulator)</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-2.5">
+          <h2 class="text-base font-semibold">What’s New on <code class="font-mono text-sm">feat/scope</code></h2>
+          <p class="text-xs text-[var(--muted-foreground)]">Compared to the older Aug 12 <code class="font-mono">CURRENT_STATE_REPORT.md</code>, commit <code class="font-mono">ff465ec</code> shipped major scope-v2 upgrades:</p>
+          <ul class="space-y-1.5 text-xs text-[var(--muted-foreground)] list-disc list-inside">
+            <li>Expanded Session from 8 → <strong class="text-[var(--foreground)]">10 stages</strong> (added Goal, Backlog triage, Dream log &amp; Health check-in).</li>
+            <li>Server-enforced day locking via <code class="font-mono">daily-state.js</code> + stricter read-only <code class="font-mono">firestore.rules</code>.</li>
+            <li>Added <code class="font-mono">_geminiBudget.js</code> (15/day cap + operation-ID response cache).</li>
+            <li>Added deterministic <code class="font-mono">weeklyFocus.js</code> scoring + manual override endpoint.</li>
+            <li>Added <code class="font-mono">memory-review.js</code> human approval flow &amp; <code class="font-mono">_evidenceAnalysis.js</code> backlog classifier.</li>
+            <li>Tripled unit tests from 6 → 18 (including 3 Firestore rules tests).</li>
+          </ul>
+        </div>
+
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-2.5">
+          <h2 class="text-base font-semibold">Operational Notes &amp; Remaining Gaps</h2>
+          <ul class="space-y-1.5 text-xs text-[var(--muted-foreground)] list-disc list-inside">
+            <li><strong class="text-[var(--foreground)]">Local Functions:</strong> Plain Vite (<code class="font-mono">:5173</code>) serves the UI, but <code class="font-mono">/.netlify/functions/*</code> requires <code class="font-mono">npx netlify-cli dev</code> on <code class="font-mono">:8888</code> (<code class="font-mono">netlify</code> isn’t installed globally).</li>
+            <li><strong class="text-[var(--foreground)]">Auth Gate:</strong> <code class="font-mono">.env.local</code> has Firebase, Todoist, Toggl, and Gemini keys configured; opening the app presents the single-user login screen (<code class="font-mono">LoginScreen.jsx</code>).</li>
+            <li><strong class="text-[var(--foreground)]">Bundle Size:</strong> Main JS chunk is 1,024 kB (307 kB gzip); Vite recommends dynamic <code class="font-mono">import()</code> code-splitting.</li>
+            <li><strong class="text-[var(--foreground)]">Orphaned Code:</strong> <code class="font-mono">Home.jsx</code>, <code class="font-mono">Journal.jsx</code>, <code class="font-mono">Coach.jsx</code>, and <code class="font-mono">Visualize.jsx</code> (~1,560 LOC) remain unrouted.</li>
+            <li><strong class="text-[var(--foreground)]">Stubbed Features:</strong> Weekly/monthly review agents emit minimal summaries; autonomous Todoist execution stays disabled by design.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    const tabs = document.querySelectorAll('[role="tab"]');
+    const panels = document.querySelectorAll('.tab-panel');
+    tabs.forEach((tab) => {
+      tab.addEventListener('click', () => {
+        const target = tab.dataset.tab;
+        tabs.forEach((t) => t.setAttribute('aria-selected', String(t === tab)));
+        panels.forEach((p) => p.classList.toggle('hidden', p.id !== `panel-${target}`));
+      });
+    });
+
+    const SHELF_DATA = [
+      { code: 'S', label: 'Spiritual', togglId: '197410609', keywords: ['allah', 'faith', 'maghrib', 'meditat', 'pray', 'quran', 'spiritual', 'worship'], desc: 'Faith practices, prayer, Quran study, meditation, and inner grounding tracked as its own Toggl project and Todoist label.' },
+      { code: 'H', label: 'Health', togglId: '196895297', keywords: ['exercise', 'food', 'gym', 'health', 'run', 'sleep', 'strength', 'swim', 'weight', 'workout'], desc: 'Physical training, nutrition, sleep quality, mood, and energy — enriched by daily workbook inputs, CSV imports, and an Apple Shortcut webhook.' },
+      { code: 'E', label: 'Entertainment', togglId: '197394522', keywords: ['book', 'entertain', 'film', 'game', 'hobby', 'movie', 'music', 'play', 'show'], desc: 'Intentional leisure, reading, hobbies, and recharge time measured alongside deep work to expose burnout or drift.' },
+      { code: 'L', label: 'Love', togglId: '202061966', keywords: ['call', 'children', 'dinner', 'family', 'friend', 'kids', 'love', 'parent', 'relationship'], desc: 'Family, friendships, relationships, and quality presence — flagged by weekly focus scoring when neglected.' },
+      { code: 'F', label: 'Finance', togglId: '206215746', keywords: ['business', 'career', 'case study', 'client', 'finance', 'income', 'interview', 'marketing', 'money', 'portfolio', 'proposal', 'sales', 'work'], desc: 'Default fallback category for unlabelled tasks: career, business growth, client work, and income goals.' }
+    ];
+
+    const shelfBtns = document.getElementById('shelf-buttons');
+    const shelfDetail = document.getElementById('shelf-detail');
+    function renderShelf(code) {
+      const item = SHELF_DATA.find((x) => x.code === code) || SHELF_DATA[0];
+      shelfBtns.innerHTML = SHELF_DATA.map((s) => `
+        <button data-shelf="${s.code}" aria-pressed="${s.code === item.code}" class="shelf-btn px-3 py-1.5 rounded-xl border text-xs font-medium cursor-pointer transition-colors">
+          <span class="font-mono font-bold mr-1">${s.code}</span>${s.label}
+        </button>
+      `).join('');
+      shelfBtns.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => renderShelf(b.dataset.shelf)));
+      shelfDetail.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="text-sm font-semibold text-[var(--foreground)]">${item.code} — ${item.label}</div>
+          <span class="text-xs font-mono text-[var(--muted-foreground)]">Default Toggl Project ID: ${item.togglId}</span>
+        </div>
+        <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">${item.desc}</p>
+        <div class="flex flex-wrap gap-1.5 pt-1">
+          ${item.keywords.map((k) => `<span class="px-2 py-0.5 rounded-md border border-[var(--border)] bg-[var(--card)] font-mono text-xs text-[var(--foreground)]">${k}</span>`).join('')}
+        </div>
+      `;
+    }
+    renderShelf('S');
+
+    const STAGES = [
+      { n: 1, name: 'Welcome', role: 'Daily Brief & Evidence Gate', reads: 'dailyBriefs/{today}', writes: 'Triggers orchestrator if missing', desc: 'Opens with the midnight-prepared brief, welcome note, and evidence coverage badges (Todoist, Toggl, Calendar, Health). If no brief exists yet, calls triggerDailyPreparation() and polls up to ~40s.' },
+      { n: 2, name: 'Mind', role: 'Mind Dump, Dream Log & Health', reads: 'dreams/{today}, healthDays/{today}', writes: 'daily-state (journal, dream), healthDays', desc: 'Voice-capable freeform mind dump (up to 12,000 chars), optional dream narrative capture (tracked for recurring themes across dates), and morning health metrics (sleep, energy, mood, exercise).' },
+      { n: 3, name: 'Review', role: 'Evidence-Cited Opening Questions', reads: 'dailyBriefs.openingQuestions[]', writes: 'journal/{today}.coachingTurns', desc: 'Walks through coach observations and opening questions that strictly cite real evidence IDs (missed tasks, postponed backlog items, workbook commitments, tracked minutes).' },
+      { n: 4, name: 'Coaching', role: 'Adaptive Deep CBT Turns (6–8)', reads: 'Persona + Brief + Turn History', writes: 'journal/{today}.coachingTurns', desc: 'Gemini 3.5/2.5 Flash drives 6–8 adaptive follow-up questions with deduplication and deterministic fallbacks if the 15/day AI budget or API rate limit is hit.' },
+      { n: 5, name: 'Reflection', role: 'Session Synthesis & Themes', reads: 'All coaching turns + mind dump', writes: 'journal/{today}.coachReflection', desc: 'Distills core patterns, cognitive friction, and session themes before shifting from reflection into planning.' },
+      { n: 6, name: 'Goal', role: 'Weekly Focus Alignment', reads: 'meta/weeklyFocus, goals/*', writes: 'Session goal anchor', desc: 'Anchors the day on the highest-scoring Weekly Focus goal (computed from deadline, stall status, strategic weight, and dependencies) without hiding secondary goals.' },
+      { n: 7, name: 'Strategy', role: 'Single-Day Strategy Design', reads: 'Reflection + Primary Goal + Persona', writes: 'journal/{today}.strategy', desc: 'Synthesizes a focused daily strategy and protects meaningful deep work ahead of reactive tasks.' },
+      { n: 8, name: 'Backlog', role: 'Postponed & Overdue Triage', reads: 'Todoist backlog classification', writes: 'backlogDecisions in session state', desc: 'Surfaces overdue, stale undated (≥14 days), and repeatedly postponed tasks (≥2 due-date pushes) so you explicitly decide what to reschedule, drop, or keep.' },
+      { n: 9, name: 'Tasks', role: '2–5 Todoist Commitments', reads: 'Existing Todoist tasks + Strategy', writes: 'Todoist REST API (audited)', desc: 'Generates 2–5 concrete commitments using reschedule-before-create discipline, SHELF project mapping, duplicate guards, and shared-project protection. Nothing writes until you confirm.' },
+      { n: 10, name: 'Workbook', role: 'Execution Mode & Memory Proposals', reads: 'Confirmed tasks + Strategy', writes: 'daily-state (workbook) + memoryCandidates', desc: 'Materializes the 9-section editable Daily Coaching Workbook (action plans, obstacle if-thens, habits, coach experiment, evening CBT prompts) and queues pending memoryCandidates for review.' }
+    ];
+
+    let activeStage = 0;
+    const stepperEl = document.getElementById('stage-stepper');
+    const stageDetailEl = document.getElementById('stage-detail');
+    const stageCounterEl = document.getElementById('stage-counter');
+
+    function renderStage(idx) {
+      activeStage = Math.max(0, Math.min(STAGES.length - 1, idx));
+      const s = STAGES[activeStage];
+      stepperEl.innerHTML = STAGES.map((item, i) => `
+        <button data-idx="${i}" aria-pressed="${i === activeStage}" class="stage-btn px-3 py-2 rounded-xl border text-left text-xs transition-colors cursor-pointer">
+          <div class="font-mono opacity-75">${String(item.n).padStart(2, '0')}</div>
+          <div class="font-semibold truncate">${item.name}</div>
+        </button>
+      `).join('');
+      stepperEl.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => renderStage(Number(b.dataset.idx))));
+      stageDetailEl.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span class="text-xs font-mono text-[var(--primary)]">STAGE ${String(s.n).padStart(2, '0')} OF 10</span>
+            <h3 class="text-lg font-semibold text-[var(--foreground)]">${s.name} — ${s.role}</h3>
+          </div>
+        </div>
+        <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">${s.desc}</p>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 text-xs">
+          <div class="p-3 rounded-lg bg-[var(--card)] border border-[var(--card-border)]">
+            <div class="text-[var(--muted-foreground)]">Inputs / Reads</div>
+            <div class="font-mono text-[var(--foreground)] mt-0.5">${s.reads}</div>
+          </div>
+          <div class="p-3 rounded-lg bg-[var(--card)] border border-[var(--card-border)]">
+            <div class="text-[var(--muted-foreground)]">Outputs / Persistence</div>
+            <div class="font-mono text-[var(--foreground)] mt-0.5">${s.writes}</div>
+          </div>
+        </div>
+      `;
+      stageCounterEl.textContent = `Stage ${s.n} of ${STAGES.length}`;
+      document.getElementById('stage-prev').disabled = activeStage === 0;
+      document.getElementById('stage-next').disabled = activeStage === STAGES.length - 1;
+    }
+    document.getElementById('stage-prev').addEventListener('click', () => renderStage(activeStage - 1));
+    document.getElementById('stage-next').addEventListener('click', () => renderStage(activeStage + 1));
+    renderStage(0);
+
+    const inDays = document.getElementById('in-days');
+    const inStrat = document.getElementById('in-strat');
+    const inBlocks = document.getElementById('in-blocks');
+    const inStalled = document.getElementById('in-stalled');
+    const inNoTask = document.getElementById('in-notask');
+    const inNoTime = document.getElementById('in-notime');
+
+    function updateSim() {
+      const days = Number(inDays.value);
+      const strat = Number(inStrat.value);
+      const blocks = Number(inBlocks.value);
+      const stalled = inStalled.checked;
+      const noTask = inNoTask.checked;
+      const noTime = inNoTime.checked;
+
+      document.getElementById('val-days').textContent = days === 0 ? 'Due today / overdue' : `${days} days`;
+      document.getElementById('val-strat').textContent = `${strat} / 20`;
+      document.getElementById('val-blocks').textContent = `${blocks} ${blocks === 1 ? 'goal' : 'goals'}`;
+
+      let score = 0;
+      const rationale = [];
+      const deadlinePts = days <= 0 ? 30 : Math.max(0, 30 - Math.floor(days / 7) * 3);
+      score += deadlinePts;
+      if (deadlinePts) rationale.push(`Deadline urgency contributes ${deadlinePts}/30.`);
+      if (stalled) { score += 25; rationale.push('No measured progress in the recent window (+25).'); }
+      score += strat;
+      if (strat) rationale.push(`Strategic importance contributes ${strat}/20.`);
+      const depPts = Math.min(15, blocks * 5);
+      score += depPts;
+      if (depPts) rationale.push(`Blocking dependencies contribute ${depPts}/15.`);
+      if (noTask) { score += 7; rationale.push('No recently linked Todoist task (+7).'); }
+      if (noTime) { score += 3; rationale.push('Its S.H.E.L.F. area received 0 tracked Toggl minutes (+3).'); }
+
+      document.getElementById('sim-total').textContent = String(score);
+      document.getElementById('sim-bar').style.width = `${Math.min(100, score)}%`;
+      document.getElementById('sim-rationale').innerHTML = rationale.length
+        ? rationale.map((r) => `<li>${r}</li>`).join('')
+        : '<li>No scoring factors triggered (0/100).</li>';
+    }
+    [inDays, inStrat, inBlocks, inStalled, inNoTask, inNoTime].forEach((el) => el.addEventListener('input', updateSim));
+    updateSim();
+
+    const AGENTS = [
+      { id: 'goal', cadence: 'daily', group: 'daily', role: 'Measures goal position, velocity, confidence, and finish-date eligibility.' },
+      { id: 'habit', cadence: 'daily', group: 'daily', role: 'Compares Persona Habits against workbook completion for streaks & adherence.' },
+      { id: 'pattern', cadence: 'evidence-gated', group: 'gated', role: 'Records recurring behavioral patterns only after ≥3 observations spanning ≥7 days.' },
+      { id: 'memory', cadence: 'daily', group: 'daily', role: 'Deduplicates durable lessons, themes, preferences, and constraints with provenance.' },
+      { id: 'prediction', cadence: 'daily', group: 'daily', role: 'Calculates evidence-bound pace forecasts (requires ≥14 active days + 2 observations).' },
+      { id: 'future-projection', cadence: 'forecast-gated', group: 'gated', role: 'Translates eligible forecasts into future scenarios and course corrections.' },
+      { id: 'weekly-review', cadence: 'weekly', group: 'boundary', role: 'Closes and compares the completed Monday–Sunday week.' },
+      { id: 'monthly-review', cadence: 'monthly', group: 'boundary', role: 'Closes the month and records trajectory changes and priority shifts.' },
+      { id: 'visualization', cadence: 'daily', group: 'daily', role: 'Deterministically materializes validated Progress view metrics & S.H.E.L.F. balance.' },
+      { id: 'coach', cadence: 'daily', group: 'daily', role: 'Routes specialists and prepares today’s evidence-cited daily coaching brief.' }
+    ];
+
+    const agentsGrid = document.getElementById('agents-grid');
+    function renderAgents(filter) {
+      const list = filter === 'all' ? AGENTS : AGENTS.filter((a) => a.group === filter);
+      agentsGrid.innerHTML = list.map((a) => `
+        <div class="p-3.5 rounded-xl bg-[var(--background)] border border-[var(--card-border)] space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-mono text-xs font-semibold text-[var(--foreground)]">${a.id}</span>
+            <span class="px-2 py-0.5 rounded-full border border-[var(--border)] bg-[var(--card)] font-mono text-xs text-[var(--muted-foreground)]">${a.cadence}</span>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">${a.role}</p>
+        </div>
+      `).join('');
+    }
+    document.querySelectorAll('#agent-filters button').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#agent-filters button').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+        renderAgents(btn.dataset.filter);
+      });
+    });
+    renderAgents('all');
+
+    const FUNCTIONS = [
+      { name: 'coach.js', cat: 'ai', desc: 'Gemini 3.5/2.5 Flash proxy for live coaching with budget & cache.' },
+      { name: '_geminiBudget.js', cat: 'ai', desc: '15 req/day Firestore transaction ledger + SHA-256 response cache.' },
+      { name: 'midnight.js', cat: 'ai', desc: 'Scheduled cron (0 19 * * * UTC = midnight Karachi) dispatcher.' },
+      { name: 'orchestrate-background.js', cat: 'ai', desc: 'Background runner invoking the full daily pipeline.' },
+      { name: '_orchestrator.js', cat: 'ai', desc: '846-LOC core pipeline running all 10 specialist agents.' },
+      { name: '_evidenceAnalysis.js', cat: 'ai', desc: 'Backlog classification, workbook summaries, dream themes & evidence registry.' },
+      { name: 'agent-control.js', cat: 'state', desc: 'Manual orchestration trigger and Todoist action undo endpoint.' },
+      { name: 'daily-state.js', cat: 'state', desc: 'Protected server writer for journal/workbook/dream/history with DAY_LOCKED guard.' },
+      { name: 'memory-review.js', cat: 'state', desc: 'Transactional approve/reject flow promoting memoryCandidates → memories.' },
+      { name: 'weekly-focus.js', cat: 'state', desc: 'Manual weekly focus goal override writing meta/weeklyFocus & archive.' },
+      { name: '_undoAction.js', cat: 'state', desc: 'Reverts audited Todoist mutations from the Progress ledger.' },
+      { name: 'todoist.js', cat: 'integrations', desc: 'Todoist REST API proxy with idempotency and mutation audit logging.' },
+      { name: 'toggl.js', cat: 'integrations', desc: 'Toggl Track timer start/stop/relabel and time-entry range proxy.' },
+      { name: 'calendar-api.js', cat: 'integrations', desc: 'Google Calendar event fetcher using encrypted refresh tokens.' },
+      { name: 'google-oauth-start.js', cat: 'integrations', desc: 'Starts Google Calendar OAuth consent flow.' },
+      { name: 'google-oauth-callback.js', cat: 'integrations', desc: 'Exchanges OAuth code and encrypts tokens into Firestore.' },
+      { name: 'health-ingest.js', cat: 'integrations', desc: 'Apple Shortcut webhook ingesting daily health metrics.' },
+      { name: '_serverConnectors.js', cat: 'integrations', desc: 'Server-side Todoist/Toggl/Calendar fetchers + credential encryption.' },
+      { name: '_auth.js', cat: 'infra', desc: 'Verifies Firebase JWT via jose and enforces single-owner UID.' },
+      { name: '_firebaseAdmin.js + _agentUtils.js', cat: 'infra', desc: 'Firebase Admin init, Karachi date math, stable IDs & JSON parsing.' }
+    ];
+
+    const fnGrid = document.getElementById('fn-grid');
+    function renderFns(cat) {
+      const list = cat === 'all' ? FUNCTIONS : FUNCTIONS.filter((f) => f.cat === cat);
+      fnGrid.innerHTML = list.map((f) => `
+        <div class="p-3 rounded-xl bg-[var(--background)] border border-[var(--card-border)] space-y-1">
+          <div class="font-mono text-xs font-semibold text-[var(--foreground)]">${f.name}</div>
+          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">${f.desc}</p>
+        </div>
+      `).join('');
+    }
+    document.querySelectorAll('#fn-filters button').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#fn-filters button').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+        renderFns(btn.dataset.fn);
+      });
+    });
+    renderFns('all');
+  </script>
+</body>
+</html>
